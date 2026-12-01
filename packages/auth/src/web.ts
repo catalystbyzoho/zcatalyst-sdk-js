@@ -373,9 +373,7 @@ export class Authentication implements Component {
 						cssUrl: config.cssUrl,
 						signInProvidersOnly: config.signInProvidersOnly,
 						forgotPasswordCssUrl: config.forgotPasswordCssUrl,
-						forgotPasswordId: config.forgotPasswordId,
-						is_customize_forgot_password:
-							config.is_customize_forgot_password ?? config.isCustomizeForgotPassword,
+						isCustomizeForgotPassword: config.isCustomizeForgotPassword,
 						redirectUrl: config.redirectUrl,
 						serviceUrl: config.serviceUrl
 					});

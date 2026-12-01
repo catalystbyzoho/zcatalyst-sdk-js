@@ -216,9 +216,10 @@ export class PopupManager {
 						cssUrl: config.cssUrl,
 						signInProvidersOnly: config.signInProvidersOnly,
 						forgotPasswordCssUrl: config.forgotPasswordCssUrl,
-						forgotPasswordId: config.forgotPasswordId,
-						is_customize_forgot_password:
-							config.is_customize_forgot_password ?? config.isCustomizeForgotPassword,
+						// Popup login page always mounts forgot-password in its own
+						// #login-container — never forward the caller's element id.
+						forgotPasswordId: 'login-container',
+						isCustomizeForgotPassword: config.isCustomizeForgotPassword,
 						redirectUrl: config.redirectUrl,
 						serviceUrl: config.serviceUrl
 					}),
