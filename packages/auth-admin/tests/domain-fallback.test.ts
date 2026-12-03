@@ -82,7 +82,7 @@ describe('domain resolution from headers', () => {
 
 		it('uses the default for custom init', () => {
 			const app = new ZCAuth().init(
-				{ projectId: '12345', credential: { access_token: 'token' } },
+				{ projectId: '12345', projectKey: 'key', credential: { access_token: 'token' } },
 				{ type: 'custom' }
 			);
 			expect(app.config[field]).toBe(fallback);
@@ -119,7 +119,12 @@ describe('servedByCLI resolution', () => {
 
 	it('uses the custom init option', () => {
 		const app = new ZCAuth().init(
-			{ projectId: '12345', credential: { access_token: 'token' }, servedByCLI: true },
+			{
+				projectId: '12345',
+				projectKey: 'key',
+				credential: { access_token: 'token' },
+				servedByCLI: true
+			},
 			{ type: 'custom' }
 		);
 		expect(app.config.servedByCLI).toBe(true);

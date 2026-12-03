@@ -68,3 +68,29 @@ describe('addDefaultAppHeaders', () => {
 		expect(result['Another-Header']).toBe('another-value');
 	});
 });
+
+describe('custom init', () => {
+	const { ZCAuth } = jest.requireActual('../src') as { ZCAuth: new () => any };
+
+	it('requires a projectKey', () => {
+		expect(() =>
+			new ZCAuth().init(
+				{ projectId: '1', credential: { access_token: 't' } },
+				{ type: 'custom' }
+			)
+		).toThrow(/projectKey is required/);
+	});
+
+	it.each([
+		[{ access_token: 'abc' }, 'Zoho-oauthtoken abc'],
+		[{ ticket: 'xyz' }, 'Zoho-ticket xyz']
+	])('authenticateRequest sets the Authorization header for %j', async (credential, expected) => {
+		const app = new ZCAuth().init(
+			{ projectId: '1', projectKey: 'k', credential },
+			{ type: 'custom' }
+		);
+		const req: { headers?: Record<string, string> } = {};
+		await app.authenticateRequest(req);
+		expect(req.headers?.Authorization).toBe(expected);
+	});
+});

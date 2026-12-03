@@ -124,6 +124,13 @@ export class ZCAuth {
 						options
 					);
 				}
+				if (!isNonEmptyString(options['projectKey'] ?? options['project_key'])) {
+					throw new CatalystAppError(
+						'INVALID_APP_OPTIONS',
+						'projectKey is required to initialise a custom app',
+						{ ...options, credential: undefined }
+					);
+				}
 				if (appName && isNonEmptyString(appName) && appName in this.#appCollection) {
 					throw new CatalystAppError(
 						'APP_ALREADY_EXISTS',
@@ -180,22 +187,30 @@ export class ZCAuth {
 			appName = DEFAULT_APP_NAME;
 		}
 
-		if (!isNonEmptyObject(appOptions)) {
-			appOptions = this.#loadOptionsFromEnvVar();
-			if (!isNonEmptyObject(appOptions)) {
+		// work on a local copy so this component never mutates shared module state
+		let options = { ...appOptions };
+		if (!isNonEmptyObject(options)) {
+			options = this.#loadOptionsFromEnvVar();
+			if (!isNonEmptyObject(options)) {
 				throw new CatalystAppError(
 					'AUTH_ERROR',
 					'Unable to get the app credentials, please initialize the app before perform operations.',
-					appOptions
+					options
 				);
 			}
 		}
 
 		// credential alone can be not given
-		if (typeof appOptions.credential === 'undefined') {
-			appOptions.credential = new ApplicationDefaultCredential();
+		if (typeof options.credential === 'undefined') {
+			options.credential = new ApplicationDefaultCredential();
 		}
-		const app = new CatalystApp(appOptions);
+		// switch a copy so the credential held by an already-initialised app keeps its scope
+		const credential = options.credential as Credential;
+		const adminCredential = Object.assign(
+			Object.create(Object.getPrototypeOf(credential)),
+			credential
+		) as Credential;
+		const app = new CatalystApp({ ...options, credential: adminCredential });
 		app.credential.switchUser(CREDENTIAL_USER.admin);
 		this.#appCollection[appName] = app;
 		return app;
@@ -402,6 +417,17 @@ export class CatalystApp {
 		if (this.credential instanceof TicketCredential) {
 			const token = await this.credential.getToken();
 			this.setTicketHeader(headers, token.ticket);
+			req.headers = headers;
+			return;
+		}
+		if (this.credential instanceof ApplicationCustomCredential) {
+			// custom credentials wrap an access token, refresh token or ticket
+			const token = await this.credential.getToken();
+			if (isNonEmptyString(token.access_token)) {
+				this.setOauthHeader(headers, token.access_token as string);
+			} else if (isNonEmptyString(token.ticket)) {
+				this.setTicketHeader(headers, token.ticket as string);
+			}
 			req.headers = headers;
 			return;
 		}

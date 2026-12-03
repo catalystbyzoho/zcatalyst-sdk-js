@@ -403,8 +403,10 @@ export class Authentication implements Component {
 	 * an embedded login form — the user is redirected to the Catalyst-hosted
 	 * login page and returned to `redirectUrl` after a successful sign-in.
 	 *
-	 * @param redirectUrl - URL to return to after a successful hosted sign-in.
-	 *   Defaults to `'/'`.
+	 * @param redirectUrl - Path (or same-origin URL) to return to after a successful
+	 *   hosted sign-in. Defaults to `'/'`. A same-origin URL is converted to a path, and a
+	 *   path ending in `/` gets `index.html` appended, because the hosted login endpoint
+	 *   rejects both forms.
 	 * @returns A promise that resolves after credentials are loaded and the
 	 *   redirect is initiated.
 	 *
@@ -417,7 +419,7 @@ export class Authentication implements Component {
 		if (!ConfigStore.get('INITIALIZED')) {
 			await getCredentials();
 		}
-		window.location.href = `/${URL_DIVIDER.RESERVED_URL}/${URL_DIVIDER.AUTH}/${URL_DIVIDER.LOGIN}?redirect_url=${encodeURIComponent(redirectUrl ?? '/')}`;
+		window.location.href = `/${URL_DIVIDER.RESERVED_URL}/${URL_DIVIDER.AUTH}/${URL_DIVIDER.LOGIN}?redirect_url=${encodeURIComponent(this.#normalizeHostedRedirect(redirectUrl))}`;
 	}
 
 	/**
@@ -642,7 +644,22 @@ export class Authentication implements Component {
 	 * ```
 	 */
 	public async isUserAuthenticated(org_id?: string): Promise<unknown> {
-		const resp = await this.getProjectUserDetails(org_id);
+		let resp: Record<string, unknown>;
+		try {
+			resp = await this.getProjectUserDetails(org_id);
+		} catch (err) {
+			// no session: the server answers 401 instead of a not-signed-in body
+			const e = err as { code?: unknown; statusCode?: unknown; status?: unknown };
+			if (
+				e?.code === 'HTTP_ERROR_401' ||
+				e?.code === 'AUTHENTICATION_FAILURE' ||
+				e?.statusCode === 401 ||
+				e?.status === 401
+			) {
+				return false;
+			}
+			throw err;
+		}
 		if (resp.status === 'success') {
 			return resp.data;
 		} else {
@@ -846,6 +863,23 @@ export class Authentication implements Component {
 	#setAuthProtocol(protocol: Auth_Protocol): void {
 		this.authProtocol = protocol;
 		ConfigStore.set('AUTH_PROTOCOL', protocol);
+	}
+
+	/**
+	 * The hosted login endpoint rejects absolute URLs of the
+	 * current origin and paths ending in "/", so convert them to an `index.html` path.
+	 */
+	#normalizeHostedRedirect(redirectUrl?: string): string {
+		let target = redirectUrl || '/';
+		if (target.startsWith(window.location.origin)) {
+			target = target.slice(window.location.origin.length) || '/';
+		}
+		if (!target.startsWith('/')) {
+			return target;
+		}
+		const match = target.match(/^([^?#]*)(.*)$/);
+		const [path, rest] = match ? [match[1], match[2]] : [target, ''];
+		return path.endsWith('/') ? `${path}index.html${rest}` : target;
 	}
 
 	#constructRedirectUrl(redirectUrl: string): string {
