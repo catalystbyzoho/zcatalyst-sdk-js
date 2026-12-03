@@ -124,6 +124,13 @@ export class ZCAuth {
 						options
 					);
 				}
+				if (!isNonEmptyString(options['projectKey'] ?? options['project_key'])) {
+					throw new CatalystAppError(
+						'INVALID_APP_OPTIONS',
+						'projectKey is required to initialise a custom app',
+						{ ...options, credential: undefined }
+					);
+				}
 				if (appName && isNonEmptyString(appName) && appName in this.#appCollection) {
 					throw new CatalystAppError(
 						'APP_ALREADY_EXISTS',
@@ -410,6 +417,17 @@ export class CatalystApp {
 		if (this.credential instanceof TicketCredential) {
 			const token = await this.credential.getToken();
 			this.setTicketHeader(headers, token.ticket);
+			req.headers = headers;
+			return;
+		}
+		if (this.credential instanceof ApplicationCustomCredential) {
+			// custom credentials wrap an access token, refresh token or ticket
+			const token = await this.credential.getToken();
+			if (isNonEmptyString(token.access_token)) {
+				this.setOauthHeader(headers, token.access_token as string);
+			} else if (isNonEmptyString(token.ticket)) {
+				this.setTicketHeader(headers, token.ticket as string);
+			}
 			req.headers = headers;
 			return;
 		}

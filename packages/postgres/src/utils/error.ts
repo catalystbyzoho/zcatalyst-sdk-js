@@ -8,6 +8,27 @@ export class CatalystPostgresError extends PrefixedCatalystError {
 	}
 }
 
+/**
+ * The platform answers an unknown instance id with INVALID_URL_PATTERN. Turns that into a message
+ * about the instance id; any other error is returned unchanged.
+ */
+export function instanceNotFound(e: unknown, instanceId?: string): unknown {
+	const err = e as { code?: string; value?: { code?: string } };
+	const codes = [err?.code, err?.value?.code];
+	if (
+		instanceId &&
+		codes.some((c) => typeof c === 'string' && c.endsWith('INVALID_URL_PATTERN'))
+	) {
+		return new CatalystPostgresError(
+			'INVALID_ARGUMENT',
+			`The instance id "${instanceId}" is invalid or does not exist for this cluster. Check the instance id.`,
+			instanceId,
+			(e as { statusCode?: number }).statusCode
+		);
+	}
+	return e;
+}
+
 const QUOTES = /^(['"`])([\s\S]*)\1$/;
 
 /**
@@ -19,24 +40,37 @@ export function toPostgresError(e: unknown): unknown {
 	if (e instanceof CatalystPostgresError || typeof e !== 'object' || e === null) {
 		return e;
 	}
-	const { statusCode, message, code } = e as {
+	const { statusCode, message, code, data } = e as {
 		statusCode?: number;
 		message?: unknown;
 		code?: unknown;
+		data?: unknown;
 	};
 	if (typeof statusCode !== 'number') {
 		return e;
 	}
-	let body: Record<string, unknown> | undefined;
+	const candidates: Array<string> = [];
+	if (typeof data === 'string') {
+		candidates.push(data);
+	}
 	if (typeof message === 'string') {
-		const raw = message.trim().replace(QUOTES, '$2');
+		const unquoted = message.trim().replace(QUOTES, '$2');
+		candidates.push(
+			unquoted,
+			// the message may be util.inspect() output, which doubles backslashes and escapes quotes
+			unquoted.replace(/\\\\/g, '\\').replace(/\\(['`])/g, '$1')
+		);
+	}
+	let body: Record<string, unknown> | undefined;
+	for (const raw of candidates) {
 		try {
 			const parsed = JSON.parse(raw);
 			if (parsed && typeof parsed === 'object') {
 				body = parsed;
+				break;
 			}
 		} catch {
-			// not a JSON body; keep the message as is
+			// not a JSON body; try the next form
 		}
 	}
 	const text =

@@ -2,7 +2,7 @@ import { Handler, IRequestConfig, RequestType } from '@zcatalyst/transport';
 import { CatalystService, CONSTANTS } from '@zcatalyst/utils';
 
 import { resolveTokenServer } from './utils/config.js';
-import { CatalystPostgresError } from './utils/error.js';
+import { CatalystPostgresError, instanceNotFound } from './utils/error.js';
 
 const { REQ_METHOD, CREDENTIAL_USER } = CONSTANTS;
 
@@ -96,7 +96,12 @@ export class TokenManager {
 			service: CatalystService.BAAS,
 			...(origin ? { origin } : {})
 		};
-		const res = await this.#requester.send(request);
+		let res;
+		try {
+			res = await this.#requester.send(request);
+		} catch (e) {
+			throw instanceNotFound(e, instanceId);
+		}
 		const body = res.data as { data?: Record<string, unknown> } & Record<string, unknown>;
 		const payload = (body?.data ?? body) as Record<string, unknown>;
 		const token = (payload?.token ?? payload?.access_token) as string | undefined;

@@ -133,6 +133,17 @@ describe('Authentication (Browser)', () => {
 		});
 	});
 
+	describe('isUserAuthenticated', () => {
+		it('resolves false on a 401 and rethrows other errors', async () => {
+			const spy = jest.spyOn(zcAuth, 'getProjectUserDetails');
+			spy.mockRejectedValueOnce({ code: 'HTTP_ERROR_401' });
+			await expect(zcAuth.isUserAuthenticated()).resolves.toBe(false);
+			spy.mockRejectedValueOnce({ code: 'HTTP_ERROR_500' });
+			await expect(zcAuth.isUserAuthenticated()).rejects.toEqual({ code: 'HTTP_ERROR_500' });
+			spy.mockRestore();
+		});
+	});
+
 	describe('getComponentName', () => {
 		it('should return user_management component name', () => {
 			expect(zcAuth.getComponentName()).toBe('UserManagement');
@@ -148,7 +159,13 @@ describe('Authentication (Browser)', () => {
 		});
 		it('should use default redirect if not provided', async () => {
 			await zcAuth.hostedSignIn();
-			expect(window.location.href).toContain('redirect_url=%2F');
+			expect(window.location.href).toContain('redirect_url=%2Findex.html');
+		});
+		it('should convert same-origin URLs and trailing-slash paths', async () => {
+			await zcAuth.hostedSignIn(`${window.location.origin}/app/?a=1`);
+			expect(window.location.href).toContain('redirect_url=%2Fapp%2Findex.html%3Fa%3D1');
+			await zcAuth.hostedSignIn('/dashboard');
+			expect(window.location.href).toContain('redirect_url=%2Fdashboard');
 		});
 	});
 

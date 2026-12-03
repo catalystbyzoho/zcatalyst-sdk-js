@@ -139,7 +139,9 @@ function rejectWithContext(
 		// unknown error
 		reject({
 			statusCode,
-			message: inspect(data)
+			message: inspect(data),
+			// raw body, so callers can parse it without undoing inspect()'s escaping
+			data
 		});
 	}
 }

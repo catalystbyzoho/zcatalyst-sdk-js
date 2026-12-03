@@ -1,4 +1,16 @@
+import type { CatalystApp } from '@zcatalyst/auth-admin';
+
 import { ICatalystAppConfig, ICatalystCredentials } from './utils/interface.js';
+
+/** Optional settings of `zcAuth.init()`. */
+export interface IZCAuthInitConfig {
+	/** Credential type used by the underlying auth implementation. */
+	type?: string;
+	/** Name to register the initialized app under. */
+	appName?: string;
+	/** Whether the app uses user or admin credentials. */
+	scope?: 'user' | 'admin';
+}
 
 /** Provides the Node.js authentication facade exported as `zcAuth`. */
 export class Authentication {
@@ -47,8 +59,8 @@ export class Authentication {
 	 */
 	async init(
 		options: ICatalystAppConfig & ICatalystCredentials,
-		config?: { type?: string; appName?: string; scope?: 'user' | 'admin' }
-	): Promise<unknown> {
+		config?: IZCAuthInitConfig
+	): Promise<CatalystApp> {
 		const instance = await this.getAuthInstance();
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		return (instance as any).init(
@@ -71,13 +83,15 @@ export class Authentication {
 	 * const app = await zcAuth.getApp('crm-service');
 	 * ```
 	 */
-	async getApp(name: string): Promise<unknown> {
+	async getApp(name: string): Promise<CatalystApp> {
 		const instance = await this.getAuthInstance();
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		return (instance as any).app(name);
 	}
 }
 
+export type { CatalystApp };
 export { USER_STATUS, UserManagementAdmin as UserManagement } from './user-management.js';
+export type { ICatalystAppConfig, ICatalystCredentials } from './utils/interface.js';
 
 export const zcAuth = new Authentication();

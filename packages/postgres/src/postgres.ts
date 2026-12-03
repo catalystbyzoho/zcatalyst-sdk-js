@@ -10,10 +10,11 @@ import {
 	resolveClusterId,
 	resolveDomain,
 	resolveEnvDomain,
-	resolveInstanceId
+	resolveInstanceId,
+	validAnonToken
 } from './utils/config.js';
-import { CatalystPostgresError, toPostgresError } from './utils/error.js';
-import { IPostgresClusterInstance, IPostgresOptions, PostgresCountType } from './utils/types.js';
+import { CatalystPostgresError, instanceNotFound, toPostgresError } from './utils/error.js';
+import { IPostgresClusterInstance, IPostgresOptions, IPostgresRpcOptions } from './utils/types.js';
 
 const { COMPONENT, AUTH_HEADER, CREDENTIAL_USER, REQ_METHOD } = CONSTANTS;
 
@@ -39,7 +40,7 @@ export interface IPostgresSchemaClient {
 	rpc<T = Record<string, unknown>>(
 		fn: string,
 		args?: Record<string, unknown>,
-		options?: { get?: boolean; head?: boolean; count?: PostgresCountType }
+		options?: IPostgresRpcOptions
 	): PostgresQueryBuilder<T>;
 }
 
@@ -62,7 +63,7 @@ function splitArgs(
 }
 
 /**
- * User-scoped access to a Catalyst Postgres cluster (Supabase-style table API).
+ * User-scoped access to a Catalyst Postgres cluster (PostgREST table API).
  * Queries run as the logged-in user, or as the anonymous role when `anonToken` is supplied.
  */
 export class Postgres implements Component {
@@ -88,7 +89,7 @@ export class Postgres implements Component {
 
 	/** Token scope for this client; subclasses override it. */
 	protected tokenScope(): TokenScope {
-		return { kind: 'user', staticToken: this.options.anonToken };
+		return { kind: 'user', staticToken: validAnonToken(this.options.anonToken) };
 	}
 
 	get #tokenManager(): TokenManager {
@@ -125,13 +126,21 @@ export class Postgres implements Component {
 				'instanceId (option or POSTGRES_INSTANCE_ID env) is required to fetch instance details.'
 			);
 		}
-		const res = await this.requester.send({
-			method: REQ_METHOD.get,
-			path: `/postgres/${resolveClusterId()}/instance/${instanceId}`,
-			service: CatalystService.BAAS,
-			track: true,
-			user: this.tokenScope().kind === 'admin' ? CREDENTIAL_USER.admin : CREDENTIAL_USER.user
-		});
+		let res;
+		try {
+			res = await this.requester.send({
+				method: REQ_METHOD.get,
+				path: `/postgres/${resolveClusterId()}/instance/${instanceId}`,
+				service: CatalystService.BAAS,
+				track: true,
+				user:
+					this.tokenScope().kind === 'admin'
+						? CREDENTIAL_USER.admin
+						: CREDENTIAL_USER.user
+			});
+		} catch (e) {
+			throw instanceNotFound(e, instanceId);
+		}
 		const body = res.data as { data?: IPostgresClusterInstance } & IPostgresClusterInstance;
 		return (body?.data ?? body) as IPostgresClusterInstance;
 	}
@@ -155,7 +164,7 @@ export class Postgres implements Component {
 	}
 
 	/**
-	 * Starts a Supabase-style query on a table or view (PostgREST table API).
+	 * Starts a query on a table or view (PostgREST table API).
 	 * Supports select, insert, upsert, update and delete with filters and modifiers.
 	 * @param table - Table or view name.
 	 * @returns A query builder; await it to run the request.
@@ -179,7 +188,7 @@ export class Postgres implements Component {
 	}
 
 	/**
-	 * Targets a database schema for `from()` and `rpc()`, like Supabase's `schema()`. Reads send
+	 * Targets a database schema for `from()` and `rpc()`. Reads send
 	 * `Accept-Profile`, writes and POST RPC send `Content-Profile`. The current client is not modified.
 	 * @param name - Schema name. The data API must expose it and the role needs `USAGE` on it.
 	 * @throws {CatalystPostgresError} when the name is invalid.
@@ -204,7 +213,7 @@ export class Postgres implements Component {
 			rpc: <T = Record<string, unknown>>(
 				fn: string,
 				args: Record<string, unknown> = {},
-				options: { get?: boolean; head?: boolean; count?: PostgresCountType } = {}
+				options: IPostgresRpcOptions = {}
 			) => new PostgresQueryBuilder<T>(this.#executor, fn, { args, ...options }, schema)
 		};
 	}
@@ -226,7 +235,7 @@ export class Postgres implements Component {
 	rpc<T = Record<string, unknown>>(
 		fn: string,
 		args: Record<string, unknown> = {},
-		options: { get?: boolean; head?: boolean; count?: PostgresCountType } = {}
+		options: IPostgresRpcOptions = {}
 	): PostgresQueryBuilder<T> {
 		return new PostgresQueryBuilder<T>(
 			this.#executor,
@@ -279,7 +288,7 @@ export class Postgres implements Component {
 		} catch (e) {
 			// token may have been revoked server-side; refresh once and retry
 			if (this.#tokenManager.isStatic || (e as { statusCode?: number })?.statusCode !== 401) {
-				throw toPostgresError(e);
+				throw instanceNotFound(toPostgresError(e), resolveInstanceId(this.options));
 			}
 		}
 		try {
@@ -313,7 +322,7 @@ export class PostgresAdmin extends Postgres {
 	/**
 	 * Returns a client whose queries run as the given user, or as the anonymous (`anon`) role
 	 * when called with no argument. Admin credentials only.
-	 * @param userId - Id of the user to act as. Omit (or pass an empty value) for the anonymous user.
+	 * @param userId - Id of the user to act as. Omit it for the anonymous user; an empty string is rejected.
 	 * @returns A new scoped client. The current client is not modified.
 	 * @throws {CatalystPostgresError} when the id is invalid or the credential is not admin.
 	 *
@@ -324,13 +333,25 @@ export class PostgresAdmin extends Postgres {
 	 * ```
 	 */
 	asUser(userId?: string): PostgresAdmin {
-		const anonymous = userId === undefined || userId === null || userId === '';
+		const anonymous = userId === undefined || userId === null;
 		if (!anonymous) {
-			try {
-				isValidInputString(userId, 'user_id', true);
-			} catch (e) {
-				const err = e as { code?: string; message?: string };
-				throw new CatalystPostgresError(err.code ?? 'INVALID_ARGUMENT', err.message ?? '');
+			if (typeof userId !== 'string' || userId === '') {
+				try {
+					isValidInputString(userId, 'user_id', true);
+				} catch (e) {
+					const err = e as { code?: string; message?: string };
+					throw new CatalystPostgresError(
+						err.code ?? 'INVALID_ARGUMENT',
+						err.message ?? ''
+					);
+				}
+			}
+			if (!/^\d+$/.test(userId as string)) {
+				throw new CatalystPostgresError(
+					'INVALID_ARGUMENT',
+					`The value provided for user_id is invalid. A user id must contain digits only (for example '74367458236584'); letters, spaces and special characters are not allowed.`,
+					userId
+				);
 			}
 		}
 		if (this.requester.app?.credential?.getCurrentUser() !== CREDENTIAL_USER.admin) {

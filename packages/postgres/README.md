@@ -15,7 +15,7 @@ await pg.asUser('74367458236584').from('orders').select();
 await pg.asUser().from('products').select();
 ```
 
-## Table API (Supabase-style, PostgREST)
+## Table API (PostgREST)
 
 `from(table)` returns a builder that you `await`. Results are `{ data, count, status }`; errors throw.
 
@@ -43,7 +43,7 @@ Stored functions: `await pg.rpc('add_them', { a: 1, b: 2 })`; pass `{ get: true 
 
 ## Schemas
 
-Queries use the cluster default schema (`public`). Use `schema()` like Supabase, or set the `schema` option as the default:
+Queries use the cluster default schema (`public`). Use `schema()`, or set the `schema` option as the default:
 
 ```ts
 await pg.schema('sales').from('orders').select();

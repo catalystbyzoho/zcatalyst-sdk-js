@@ -1,9 +1,19 @@
 import { CatalystPostgresError } from './utils/error.js';
 import {
+	IPostgresInsertOptions,
+	IPostgresMutationOptions,
+	IPostgresOrderOptions,
+	IPostgresReferencedTableOptions,
 	IPostgresResponse,
+	IPostgresSelectOptions,
+	IPostgresTextSearchOptions,
+	IPostgresUpsertOptions,
 	PostgresCountType,
 	PostgresFilterOperator,
-	PostgresReturning
+	PostgresFilterValue,
+	PostgresReturning,
+	PostgresRowInput,
+	PostgresRowsInput
 } from './utils/types.js';
 
 /** Raw response handed back by the internal executor. */
@@ -32,19 +42,82 @@ export interface IPostgresRpcInit {
 
 export type PostgresExecutor = (request: IPostgresTableRequest) => Promise<IRawPostgresResponse>;
 
-type FilterValue = string | number | boolean | null | Array<unknown> | Record<string, unknown>;
+type FilterValue = PostgresFilterValue;
 
 // Characters that must be double-quoted inside PostgREST lists/values
-const RESERVED = /[,.:()"\\\s]/;
+const RESERVED = /[,.:(){}"\\\s]/;
+
+// PostgREST operator, optionally negated or modified, e.g. `eq`, `not.in`, `like(any)`
+const OPERATOR = /^(not\.)?[a-z]+(\((any|all)\))?$/;
+
+function invalid(message: string, value?: unknown): CatalystPostgresError {
+	return new CatalystPostgresError('INVALID_ARGUMENT', message, value);
+}
+
+function assertColumn(column: unknown, name = 'column'): void {
+	if (typeof column !== 'string' || column.trim() === '') {
+		throw invalid(`The value provided for ${name} must be a non-empty string.`, column);
+	}
+}
+
+function assertOperator(operator: unknown): void {
+	if (typeof operator !== 'string' || !OPERATOR.test(operator)) {
+		throw invalid(`The operator provided is not valid: ${String(operator)}.`, operator);
+	}
+}
+
+function assertValues(values: unknown, name: string, allowArray: boolean): void {
+	const isRow = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
+	const ok = allowArray && Array.isArray(values) ? values.every(isRow) : isRow(values);
+	if (!ok) {
+		throw invalid(
+			`The value provided for ${name} must be ${allowArray ? 'an object or an array of objects' : 'an object'}.`,
+			values
+		);
+	}
+}
 
 function quote(value: unknown): string {
-	const str = String(value);
-	return RESERVED.test(str) ? `"${str.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : str;
+	const str = scalar(value);
+	return str === '' || RESERVED.test(str)
+		? `"${str.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+		: str;
+}
+
+// `in` takes a parenthesised list; every other operator takes a `{}` array literal.
+function formatOperatorValue(operator: string, value: FilterValue): string {
+	if (Array.isArray(value) && /(^|\.)in$/.test(operator)) {
+		return `(${value.map(quote).join(',')})`;
+	}
+	return formatValue(value);
+}
+
+// Converts a single value to its PostgREST text form; rejects values that have none.
+function scalar(value: unknown): string {
+	if (value instanceof Date) {
+		if (Number.isNaN(value.getTime())) {
+			throw invalid('The value provided is an invalid date.', value);
+		}
+		return value.toISOString();
+	}
+	if (value === undefined || typeof value === 'function' || typeof value === 'symbol') {
+		throw invalid('The value provided for the filter is not supported.', value);
+	}
+	if (typeof value === 'number' && !Number.isFinite(value)) {
+		throw invalid('The value provided for the filter must be a finite number.', value);
+	}
+	if (value !== null && typeof value === 'object') {
+		return JSON.stringify(value);
+	}
+	return String(value);
 }
 
 function formatValue(value: FilterValue): string {
 	if (value === null) {
 		return 'null';
+	}
+	if (value instanceof Date) {
+		return scalar(value);
 	}
 	if (Array.isArray(value)) {
 		return `{${value.map(quote).join(',')}}`;
@@ -52,7 +125,7 @@ function formatValue(value: FilterValue): string {
 	if (typeof value === 'object') {
 		return JSON.stringify(value);
 	}
-	return String(value);
+	return scalar(value);
 }
 
 function readHeader(headers: unknown, name: string): string | null {
@@ -82,6 +155,26 @@ function stripWhitespace(columns: string): string {
 	return out;
 }
 
+// Standard reason phrases for the statuses PostgREST returns on success
+const STATUS_TEXT: Record<number, string> = {
+	200: 'OK',
+	201: 'Created',
+	204: 'No Content',
+	206: 'Partial Content'
+};
+
+/** Unique, double-quoted keys of a bulk payload (PostgREST `columns=`). */
+function payloadColumns(values: unknown): string | undefined {
+	if (!Array.isArray(values)) {
+		return undefined;
+	}
+	const keys = new Set<string>();
+	values.forEach((row) => Object.keys(row as object).forEach((k) => keys.add(k)));
+	return keys.size
+		? [...keys].map((k) => `"${k.replace(/[\\"]/g, '\\$&')}"`).join(',')
+		: undefined;
+}
+
 function assertNonNegativeInt(value: unknown, name: string): void {
 	if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
 		throw new CatalystPostgresError(
@@ -93,7 +186,7 @@ function assertNonNegativeInt(value: unknown, name: string): void {
 }
 
 /**
- * Supabase-style query builder over the PostgREST table API.
+ * Query builder over the PostgREST table API.
  * It is thenable, so it can be awaited directly: `await pg.from('people').select().eq('id', 1)`.
  */
 export class PostgresQueryBuilder<T = Record<string, unknown>> implements PromiseLike<
@@ -111,6 +204,7 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	#head = false;
 	#single = false;
 	#maybeSingle = false;
+	#csv = false;
 	#rpc = false;
 	#schema?: string;
 
@@ -147,12 +241,33 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		}
 		this.#rpc = true;
 		this.#table = `rpc/${fn}`;
-		if (rpc.head || rpc.get) {
+		const hasObjectArg = Object.values(args).some(
+			(v) =>
+				v !== null &&
+				typeof v === 'object' &&
+				!(v instanceof Date) &&
+				(!Array.isArray(v) || v.some((x) => x !== null && typeof x === 'object'))
+		);
+		if (rpc.head && hasObjectArg) {
+			// objects cannot be sent as URL parameters: use POST and return nothing
+			this.#method = 'POST';
+			this.#body = args;
+			this.#head = true;
+			this.#prefer.return = 'minimal';
+		} else if (rpc.head || rpc.get) {
 			// GET/HEAD pass the arguments as query parameters
 			this.#method = rpc.head ? 'HEAD' : 'GET';
 			this.#head = !!rpc.head;
 			for (const [key, value] of Object.entries(args)) {
-				this.#params.push([key, formatValue(value as FilterValue)]);
+				if (value === null) {
+					throw invalid(
+						`The argument "${key}" is null, which a GET/HEAD query string cannot carry. Omit it or call without get/head.`,
+						value
+					);
+				}
+				if (value !== undefined) {
+					this.#params.push([key, formatValue(value as FilterValue)]);
+				}
 			}
 		} else {
 			this.#method = 'POST';
@@ -164,13 +279,26 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	}
 
 	/**
-	 * Reads rows. When chained after insert/upsert/update/delete, returns the affected rows.
-	 * @param columns - Comma separated columns, supports aliases and JSON paths (default `*`).
+	 * Reads rows. When chained after insert/upsert/update/delete, returns the affected rows
+	 * (`Prefer: return=representation`).
+	 * @param columns - Comma separated columns; supports aliases and JSON paths. Whitespace outside double
+	 * quotes is removed. Default `*`.
+	 * @param options.count - Row count algorithm; the total is returned in `count`.
+	 * @param options.head - Sends a HEAD request, so only `count` and `status` are returned.
+	 *
+	 * @example
+	 * ```ts
+	 * const { data } = await postgres.from('people').select('id, name');
+	 * const { count } = await postgres.from('people').select('*', { count: 'exact', head: true });
+	 * ```
 	 */
-	select(
-		columns = '*',
-		options: { count?: PostgresCountType; head?: boolean } = {}
-	): PostgresQueryBuilder<T> {
+	select(columns = '*', options: IPostgresSelectOptions = {}): PostgresQueryBuilder<T> {
+		if (typeof columns !== 'string') {
+			throw invalid('The value provided for columns must be a string.', columns);
+		}
+		if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+			throw invalid('The value provided for options must be an object.', options);
+		}
 		if (this.#rpc) {
 			// keep the method chosen by rpc(); only a GET call can become HEAD
 			if (options.head && this.#method === 'GET') {
@@ -182,7 +310,8 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 			this.#prefer.return = 'representation';
 		}
 		this.#head = this.#head || !!options.head;
-		this.#setParam('select', stripWhitespace(columns));
+		// an empty or blank list means every column
+		this.#setParam('select', stripWhitespace(columns) || '*');
 		if (options.count) {
 			this.#prefer.count = options.count;
 		}
@@ -190,39 +319,62 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	}
 
 	/**
-	 * Inserts one row or many rows.
-	 * @param options.columns - Restricts the payload (PostgREST `columns=`); it does not choose the returned
-	 * columns. Chain `.select('id')` to return rows or generated ids.
+	 * Inserts one row or many rows. By default nothing is returned (`Prefer: return=minimal`);
+	 * chain `.select()` to get the inserted rows back.
+	 * @param values - A row object, or an array of row objects for a bulk insert.
+	 * @param options.count - Row count algorithm; the count is returned in `count`.
+	 * @param options.defaultToNull - Default `true`: keys missing from a bulk payload are inserted as
+	 * `null`. When `false`, they use the column default (`Prefer: missing=default`).
+	 * @param options.columns - Overrides the columns sent to PostgREST (`columns=`). Bulk inserts compute it
+	 * from the keys of all rows automatically; it does not choose the returned columns.
+	 *
+	 * @example
+	 * ```ts
+	 * await postgres.from('people').insert({ name: 'John' });
+	 * const { data } = await postgres.from('people').insert([{ name: 'A' }, { name: 'B' }]).select('id');
+	 * ```
 	 */
 	insert(
-		values: Record<string, unknown> | Array<Record<string, unknown>>,
-		options: { count?: PostgresCountType; columns?: Array<string> } = {}
+		values: PostgresRowsInput,
+		options: IPostgresInsertOptions = {}
 	): PostgresQueryBuilder<T> {
+		assertValues(values, 'values', true);
 		this.#mutation('POST', values);
-		if (options.columns?.length) {
-			this.#setParam('columns', options.columns.join(','));
-		}
 		if (options.count) {
 			this.#prefer.count = options.count;
+		}
+		if (options.defaultToNull === false) {
+			this.#prefer.missing = 'default';
+		}
+		const columns = options.columns?.length
+			? options.columns.join(',')
+			: payloadColumns(values);
+		if (columns) {
+			this.#setParam('columns', columns);
 		}
 		return this;
 	}
 
 	/**
 	 * Inserts rows, merging (or ignoring) those that already exist.
+	 * @param values - A row object, or an array of row objects.
 	 * @param options.onConflict - Comma separated columns with a UNIQUE constraint (default: primary key).
 	 * @param options.ignoreDuplicates - Skip existing rows instead of merging them.
-	 * @param options.defaultToNull - When false, missing keys use column defaults.
+	 * @param options.defaultToNull - Default `true`. When `false`, missing keys use column defaults.
+	 * @param options.columns - Overrides the columns sent to PostgREST (`columns=`); bulk payloads compute it automatically.
+	 * @param options.count - Row count algorithm.
+	 *
+	 * @example
+	 * ```ts
+	 * await postgres.from('people').upsert({ id: 1, name: 'Jane' });
+	 * await postgres.from('people').upsert({ email: 'a@b.c', name: 'A' }, { onConflict: 'email', ignoreDuplicates: true });
+	 * ```
 	 */
 	upsert(
-		values: Record<string, unknown> | Array<Record<string, unknown>>,
-		options: {
-			onConflict?: string;
-			ignoreDuplicates?: boolean;
-			defaultToNull?: boolean;
-			count?: PostgresCountType;
-		} = {}
+		values: PostgresRowsInput,
+		options: IPostgresUpsertOptions = {}
 	): PostgresQueryBuilder<T> {
+		assertValues(values, 'values', true);
 		this.#mutation('POST', values);
 		this.#prefer.resolution = options.ignoreDuplicates
 			? 'ignore-duplicates'
@@ -236,14 +388,31 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		if (options.count) {
 			this.#prefer.count = options.count;
 		}
+		const columns = options.columns?.length
+			? options.columns.join(',')
+			: payloadColumns(values);
+		if (columns) {
+			this.#setParam('columns', columns);
+		}
 		return this;
 	}
 
-	/** Updates rows matching the filters. At least one filter is required. */
+	/**
+	 * Updates rows matching the filters. At least one filter is required, to avoid changing
+	 * every row by mistake. Chain `.select()` to return the updated rows.
+	 * @param values - Columns to change.
+	 * @param options.count - Row count algorithm.
+	 *
+	 * @example
+	 * ```ts
+	 * await postgres.from('people').update({ category: 'child' }).lt('age', 13);
+	 * ```
+	 */
 	update(
-		values: Record<string, unknown>,
-		options: { count?: PostgresCountType } = {}
+		values: PostgresRowInput,
+		options: IPostgresMutationOptions = {}
 	): PostgresQueryBuilder<T> {
+		assertValues(values, 'values', false);
 		this.#mutation('PATCH', values);
 		if (options.count) {
 			this.#prefer.count = options.count;
@@ -251,8 +420,17 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		return this;
 	}
 
-	/** Deletes rows matching the filters. At least one filter is required. */
-	delete(options: { count?: PostgresCountType } = {}): PostgresQueryBuilder<T> {
+	/**
+	 * Deletes rows matching the filters. At least one filter is required, to avoid changing
+	 * every row by mistake. Chain `.select()` to return the deleted rows.
+	 * @param options.count - Row count algorithm.
+	 *
+	 * @example
+	 * ```ts
+	 * await postgres.from('people').delete().eq('id', 1);
+	 * ```
+	 */
+	delete(options: IPostgresMutationOptions = {}): PostgresQueryBuilder<T> {
 		this.#mutation('DELETE');
 		if (options.count) {
 			this.#prefer.count = options.count;
@@ -265,11 +443,17 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	/** Adds a filter with any PostgREST operator, e.g. `filter('age', 'gte', 18)`. */
 	filter(
 		column: string,
-		operator: PostgresFilterOperator | `not.${PostgresFilterOperator}`,
+		operator:
+			| PostgresFilterOperator
+			| `not.${PostgresFilterOperator}`
+			| `${'like' | 'ilike'}(${'any' | 'all'})`
+			| `not.${'like' | 'ilike'}(${'any' | 'all'})`,
 		value: FilterValue
 	): PostgresQueryBuilder<T> {
+		assertColumn(column);
+		assertOperator(operator);
 		this.#hasFilter = true;
-		this.#params.push([column, `${operator}.${formatValue(value)}`]);
+		this.#params.push([column, `${operator}.${formatOperatorValue(operator, value)}`]);
 		return this;
 	}
 
@@ -314,10 +498,61 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		return this.filter(column, 'isdistinct', value);
 	}
 	/** column IN (values) */
-	in(column: string, values: Array<string | number | boolean>): PostgresQueryBuilder<T> {
+	in(column: string, values: Array<string | number | boolean | Date>): PostgresQueryBuilder<T> {
+		assertColumn(column);
+		if (!Array.isArray(values)) {
+			throw invalid('The value provided for values must be an array.', values);
+		}
 		this.#hasFilter = true;
-		this.#params.push([column, `in.(${values.map(quote).join(',')})`]);
+		this.#params.push([column, `in.(${[...new Set(values)].map(quote).join(',')})`]);
 		return this;
+	}
+	/** column NOT IN (values) */
+	notIn(
+		column: string,
+		values: Array<string | number | boolean | Date>
+	): PostgresQueryBuilder<T> {
+		assertColumn(column);
+		if (!Array.isArray(values)) {
+			throw invalid('The value provided for values must be an array.', values);
+		}
+		return this.filter(column, 'not.in', [...new Set(values)]);
+	}
+	/** column LIKE every pattern. */
+	likeAllOf(column: string, patterns: Array<string>): PostgresQueryBuilder<T> {
+		return this.filter(column, 'like(all)', patterns);
+	}
+	/** column LIKE at least one pattern. */
+	likeAnyOf(column: string, patterns: Array<string>): PostgresQueryBuilder<T> {
+		return this.filter(column, 'like(any)', patterns);
+	}
+	/** column ILIKE every pattern. */
+	ilikeAllOf(column: string, patterns: Array<string>): PostgresQueryBuilder<T> {
+		return this.filter(column, 'ilike(all)', patterns);
+	}
+	/** column ILIKE at least one pattern. */
+	ilikeAnyOf(column: string, patterns: Array<string>): PostgresQueryBuilder<T> {
+		return this.filter(column, 'ilike(any)', patterns);
+	}
+	/** Range column is strictly greater than the range, e.g. `rangeGt('during', '[2000-01-01,2000-01-02)')` (`>>`). */
+	rangeGt(column: string, range: string): PostgresQueryBuilder<T> {
+		return this.filter(column, 'sr', range);
+	}
+	/** Range column does not extend to the left of the range (`&>`). */
+	rangeGte(column: string, range: string): PostgresQueryBuilder<T> {
+		return this.filter(column, 'nxl', range);
+	}
+	/** Range column is strictly less than the range (`<<`). */
+	rangeLt(column: string, range: string): PostgresQueryBuilder<T> {
+		return this.filter(column, 'sl', range);
+	}
+	/** Range column does not extend to the right of the range (`&<`). */
+	rangeLte(column: string, range: string): PostgresQueryBuilder<T> {
+		return this.filter(column, 'nxr', range);
+	}
+	/** Range column is adjacent to the range (`-|-`). */
+	rangeAdjacent(column: string, range: string): PostgresQueryBuilder<T> {
+		return this.filter(column, 'adj', range);
 	}
 	/** column ~ pattern */
 	regexMatch(column: string, pattern: string): PostgresQueryBuilder<T> {
@@ -343,8 +578,12 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	textSearch(
 		column: string,
 		query: string,
-		options: { type?: 'plain' | 'phrase' | 'websearch'; config?: string } = {}
+		options: IPostgresTextSearchOptions = {}
 	): PostgresQueryBuilder<T> {
+		assertColumn(column);
+		if (typeof query !== 'string' || query === '') {
+			throw invalid('The value provided for query must be a non-empty string.', query);
+		}
 		const ops = { plain: 'plfts', phrase: 'phfts', websearch: 'wfts' };
 		const op = options.type ? ops[options.type] : 'fts';
 		this.#hasFilter = true;
@@ -364,42 +603,67 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	): PostgresQueryBuilder<T> {
 		return this.filter(column, `not.${operator}`, value);
 	}
-	/** Raw logical OR, e.g. `or('age.lt.18,age.gt.21')`. */
-	or(filters: string): PostgresQueryBuilder<T> {
+	/**
+	 * Raw logical OR, e.g. `or('age.lt.18,age.gt.21')`.
+	 * @param filters - PostgREST filter list, separated by commas.
+	 * @param options.referencedTable - Applies the filter to an embedded (joined) table.
+	 */
+	or(filters: string, options: IPostgresReferencedTableOptions = {}): PostgresQueryBuilder<T> {
+		if (typeof filters !== 'string' || filters.trim() === '') {
+			throw invalid('The value provided for filters must be a non-empty string.', filters);
+		}
+		const ref = options.referencedTable ?? options.foreignTable;
 		this.#hasFilter = true;
-		this.#params.push(['or', `(${filters})`]);
+		this.#params.push([ref ? `${ref}.or` : 'or', `(${filters})`]);
 		return this;
 	}
 
 	// ---- modifiers ----
 
-	/** Orders the result. May be called multiple times. */
-	order(
-		column: string,
-		options: { ascending?: boolean; nullsFirst?: boolean } = {}
-	): PostgresQueryBuilder<T> {
+	/**
+	 * Orders the result. May be called multiple times.
+	 * @param options.ascending - Default `true`.
+	 * @param options.nullsFirst - Place nulls first (`true`) or last (`false`); the database default when omitted.
+	 * @param options.referencedTable - Orders an embedded (joined) table instead of the parent rows.
+	 */
+	order(column: string, options: IPostgresOrderOptions = {}): PostgresQueryBuilder<T> {
+		assertColumn(column);
+		const key = options.referencedTable ?? options.foreignTable;
+		const paramKey = key ? `${key}.order` : 'order';
 		let value = `${column}.${options.ascending === false ? 'desc' : 'asc'}`;
 		if (options.nullsFirst !== undefined) {
 			value += options.nullsFirst ? '.nullsfirst' : '.nullslast';
 		}
-		const existing = this.#params.find(([k]) => k === 'order');
+		const existing = this.#params.find(([k]) => k === paramKey);
 		if (existing) {
 			existing[1] += `,${value}`;
 		} else {
-			this.#params.push(['order', value]);
+			this.#params.push([paramKey, value]);
 		}
 		return this;
 	}
 
-	/** Limits the number of rows. */
-	limit(count: number): PostgresQueryBuilder<T> {
+	/**
+	 * Limits the number of rows.
+	 * @param count - Maximum number of rows.
+	 * @param options.referencedTable - Limits an embedded (joined) table instead.
+	 */
+	limit(count: number, options: IPostgresReferencedTableOptions = {}): PostgresQueryBuilder<T> {
 		assertNonNegativeInt(count, 'count');
-		this.#setParam('limit', String(count));
+		const ref = options.referencedTable ?? options.foreignTable;
+		this.#setParam(ref ? `${ref}.limit` : 'limit', String(count));
 		return this;
 	}
 
-	/** Returns rows from index `from` to `to` (inclusive, zero based). */
-	range(from: number, to: number): PostgresQueryBuilder<T> {
+	/**
+	 * Returns rows from index `from` to `to` (inclusive, zero based).
+	 * @param options.referencedTable - Applies the range to an embedded (joined) table instead.
+	 */
+	range(
+		from: number,
+		to: number,
+		options: IPostgresReferencedTableOptions = {}
+	): PostgresQueryBuilder<T> {
 		assertNonNegativeInt(from, 'from');
 		assertNonNegativeInt(to, 'to');
 		if (to < from) {
@@ -409,14 +673,54 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 				to
 			);
 		}
-		this.#setParam('offset', String(from));
-		this.#setParam('limit', String(to - from + 1));
+		const ref = options.referencedTable ?? options.foreignTable;
+		this.#setParam(ref ? `${ref}.offset` : 'offset', String(from));
+		this.#setParam(ref ? `${ref}.limit` : 'limit', String(to - from + 1));
 		return this;
 	}
 
-	/** Expects exactly one row and returns it as an object instead of an array. */
+	/**
+	 * Expects exactly one row and returns it as an object instead of an array. The server answers
+	 * 406 (`PGRST116`) when zero or several rows match.
+	 */
 	single(): PostgresQueryBuilder<T> {
 		this.#single = true;
+		return this;
+	}
+
+	/** Returns the result as CSV text in `data`. */
+	csv(): PostgresQueryBuilder<T> {
+		this.#headers.Accept = 'text/csv';
+		this.#csv = true;
+		return this;
+	}
+
+	/** Returns the result as a GeoJSON object (`Accept: application/geo+json`). */
+	geojson(): PostgresQueryBuilder<T> {
+		this.#headers.Accept = 'application/geo+json';
+		return this;
+	}
+
+	/** Runs the query and rolls it back (`Prefer: tx=rollback`); useful to test writes. */
+	rollback(): PostgresQueryBuilder<T> {
+		this.#prefer.tx = 'rollback';
+		return this;
+	}
+
+	/**
+	 * Fails an update or delete that would change more than `rows` rows
+	 * (`Prefer: handling=strict, max-affected=rows`).
+	 */
+	maxAffected(rows: number): PostgresQueryBuilder<T> {
+		if (!this.#isMutation || this.#method === 'POST') {
+			throw new CatalystPostgresError(
+				'INVALID_OPERATION',
+				'maxAffected() can only be used with update() or delete().'
+			);
+		}
+		assertNonNegativeInt(rows, 'rows');
+		this.#prefer.handling = 'strict';
+		this.#prefer['max-affected'] = String(rows);
 		return this;
 	}
 
@@ -468,7 +772,9 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		});
 
 		let data: unknown = null;
-		if (!this.#head && typeof res.data === 'string' && res.data.length > 0) {
+		if (this.#csv && !this.#head && typeof res.data === 'string' && res.data.length > 0) {
+			data = res.data;
+		} else if (!this.#head && typeof res.data === 'string' && res.data.length > 0) {
 			try {
 				data = JSON.parse(res.data);
 			} catch {
@@ -487,10 +793,18 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 			}
 			data = data.length === 1 ? data[0] : null;
 		}
-		// Content-Range: 0-9/42 (or */42)
-		const total = readHeader(res.headers, 'content-range')?.split('/')[1];
+		// Content-Range: 0-9/42 (or */42); only meaningful when a count was requested
+		const total = this.#prefer.count
+			? readHeader(res.headers, 'content-range')?.split('/')[1]
+			: undefined;
 		const count = total && total !== '*' ? Number(total) : null;
-		return { data: data as IPostgresResponse<T>['data'], count, status: res.statusCode };
+		return {
+			data: data as IPostgresResponse<T>['data'],
+			error: null,
+			count,
+			status: res.statusCode,
+			statusText: STATUS_TEXT[res.statusCode] ?? ''
+		};
 	}
 
 	then<R1 = IPostgresResponse<T>, R2 = never>(

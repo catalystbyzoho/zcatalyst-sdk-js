@@ -30,14 +30,22 @@ export interface IPostgresClusterInstance {
 	[key: string]: unknown;
 }
 
-/** Result of a table operation (`from(...)`). */
+/** Result of a table operation (`from(...)`) or function call (`rpc(...)`). */
 export interface IPostgresResponse<T = Record<string, unknown>> {
 	/** Rows (an object when `single()` is used); `null` when the server returned no body. */
 	data: Array<T> | T | null;
 	/** Total row count when a `count` option was requested, else `null`. */
 	count: number | null;
+	/**
+	 * Always `null`: failures are thrown as `CatalystPostgresError` instead of being returned
+	 * rather than returned. Kept so that
+	 * `const { data, error } = await ...` code ports over unchanged.
+	 */
+	error: null;
 	/** HTTP status code. */
 	status: number;
+	/** Reason phrase of the status (`OK`, `Created`, `No Content`, `Partial Content`). */
+	statusText: string;
 }
 
 export type PostgresCountType = 'exact' | 'planned' | 'estimated';
@@ -70,3 +78,81 @@ export type PostgresFilterOperator =
 	| 'nxr'
 	| 'nxl'
 	| 'adj';
+
+/** A value accepted by the filter methods (`eq`, `in`, `contains`, `match`, ...). */
+export type PostgresFilterValue =
+	string | number | boolean | Date | null | Array<unknown> | Record<string, unknown>;
+
+/** Full-text search flavour used by `textSearch()`. */
+export type PostgresTextSearchType = 'plain' | 'phrase' | 'websearch';
+
+/** A row passed to `insert()`, `upsert()` or `update()`. */
+export type PostgresRowInput = Record<string, unknown>;
+
+/** One row, or an array of rows for a bulk `insert()` / `upsert()`. */
+export type PostgresRowsInput = PostgresRowInput | Array<PostgresRowInput>;
+
+/** Options of `select()`. */
+export interface IPostgresSelectOptions {
+	/** Row count algorithm; the count is returned in `count`. */
+	count?: PostgresCountType;
+	/** Send a HEAD request (no rows, useful with `count`). */
+	head?: boolean;
+}
+
+/** Options of `insert()`. */
+export interface IPostgresInsertOptions {
+	count?: PostgresCountType;
+	/** Default `true`. When `false`, keys missing from a bulk payload use the column default. */
+	defaultToNull?: boolean;
+	/** Overrides the payload columns; bulk payloads compute them automatically. */
+	columns?: Array<string>;
+}
+
+/** Options of `upsert()`. */
+export interface IPostgresUpsertOptions {
+	/** Comma separated columns with a UNIQUE constraint (default: primary key). */
+	onConflict?: string;
+	/** Skip existing rows instead of merging them. */
+	ignoreDuplicates?: boolean;
+	defaultToNull?: boolean;
+	count?: PostgresCountType;
+	columns?: Array<string>;
+}
+
+/** Options of `update()` and `delete()`. */
+export interface IPostgresMutationOptions {
+	count?: PostgresCountType;
+}
+
+/** Options of `textSearch()`. */
+export interface IPostgresTextSearchOptions {
+	type?: PostgresTextSearchType;
+	/** Text search configuration, e.g. `english`. */
+	config?: string;
+}
+
+/** Options of `order()`. */
+export interface IPostgresOrderOptions {
+	ascending?: boolean;
+	nullsFirst?: boolean;
+	/** Orders an embedded (joined) table instead of the parent rows. */
+	referencedTable?: string;
+	/** Alias of `referencedTable`. */
+	foreignTable?: string;
+}
+
+/** Options of `limit()`, `range()` and `or()` on an embedded table. */
+export interface IPostgresReferencedTableOptions {
+	referencedTable?: string;
+	foreignTable?: string;
+}
+
+/** Options of `rpc()`. */
+export interface IPostgresRpcOptions {
+	/** Send the arguments as a GET query (read-only functions). */
+	get?: boolean;
+	/** Send a HEAD request (useful with `count`). */
+	head?: boolean;
+	count?: PostgresCountType;
+}

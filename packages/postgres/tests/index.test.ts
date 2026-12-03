@@ -10,6 +10,10 @@ import { CONSTANTS } from '@zcatalyst/utils';
 import { CatalystPostgresError, IPostgresResponse, Postgres } from '../src';
 import { Postgres as UserPostgres } from '../src/postgres';
 
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const ANON_JWT = `${b64({ alg: 'HS256' })}.${b64({ role: 'anon' })}.sig_-1`;
+const ANON_JWT_2 = `${b64({ alg: 'HS256' })}.${b64({ role: 'anon', n: 2 })}.sig_-2`;
+
 // ---------------------------------------------------------------------------
 // Test harness
 // ---------------------------------------------------------------------------
@@ -129,8 +133,10 @@ describe('2. Configuration', () => {
 
 		await expect(pg.from('t').select()).resolves.toEqual({
 			data: [{ id: 1 }],
+			error: null,
 			count: null,
-			status: 200
+			status: 200,
+			statusText: 'OK'
 		});
 		await pg.from('t').select();
 
@@ -282,7 +288,13 @@ describe('3. Reading rows', () => {
 				httpResp([{ name: 'a' }], { headers: { 'content-range': '0-0/42' } })
 			);
 			const res = await admin().from('people').select('*', { count });
-			expect(res).toEqual({ data: [{ name: 'a' }], count: 42, status: 200 });
+			expect(res).toEqual({
+				data: [{ name: 'a' }],
+				error: null,
+				count: 42,
+				status: 200,
+				statusText: 'OK'
+			});
 			expect(lastReq().headers.Prefer).toBe(`count=${count}`);
 		}
 	);
@@ -306,7 +318,7 @@ describe('3. Reading rows', () => {
 		sendMock.mockResolvedValueOnce(httpResp('', { headers: { 'content-range': '*/42' } }));
 		const res = await admin().from('people').select('*', { count: 'exact', head: true });
 		expect(lastReq().method).toBe('HEAD');
-		expect(res).toEqual({ data: null, count: 42, status: 200 });
+		expect(res).toEqual({ data: null, error: null, count: 42, status: 200, statusText: 'OK' });
 	});
 
 	it('single() asks PostgREST for one object', async () => {
@@ -339,7 +351,13 @@ describe('3. Reading rows', () => {
 	it('execute() behaves the same as awaiting the builder', async () => {
 		sendMock.mockResolvedValueOnce(rowsResp);
 		const res = await admin().from('people').select().execute();
-		expect(res).toEqual({ data: [{ id: 1 }], count: null, status: 200 });
+		expect(res).toEqual({
+			data: [{ id: 1 }],
+			error: null,
+			count: null,
+			status: 200,
+			statusText: 'OK'
+		});
 	});
 });
 
@@ -358,6 +376,59 @@ describe('4. Filters', () => {
 		return queryOf(lastReq());
 	};
 
+	describe('input handling', () => {
+		it('formats dates as ISO strings, even inside lists', async () => {
+			const d = new Date('2024-01-02T03:04:05.000Z');
+			const p = await run((q) => q.eq('at', d).in('at2', [d]));
+			expect(p.get('at')).toBe('eq.2024-01-02T03:04:05.000Z');
+			expect(p.get('at2')).toBe('in.("2024-01-02T03:04:05.000Z")');
+		});
+
+		it('quotes braces in array literals', async () => {
+			const p = await run((q) => q.contains('tags', ['a{b']));
+			expect(p.get('tags')).toBe('cs.{"a{b"}');
+		});
+
+		it('quotes spaces, commas, quotes and braces in array elements', async () => {
+			const p = await run((q) =>
+				q.contains('tags', ['has space', 'x,y', 'q"uote', 'br}ace'])
+			);
+			expect(p.get('tags')).toBe('cs.{"has space","x,y","q\\"uote","br}ace"}');
+		});
+
+		it('accepts PostgREST operator modifiers', async () => {
+			const p = await run((q) => q.filter('name', 'like(any)', '{a*,b*}'));
+			expect(p.get('name')).toBe('like(any).{a*,b*}');
+		});
+
+		it.each([
+			['undefined value', (q: any) => q.eq('a', undefined)],
+			['NaN value', (q: any) => q.eq('a', NaN)],
+			['undefined in list', (q: any) => q.in('a', [undefined])],
+			['empty column', (q: any) => q.eq('', 1)],
+			['non-string column', (q: any) => q.eq(5, 1)],
+			['bad operator', (q: any) => q.filter('a', 'eq=1&x', 1)],
+			['non-array in()', (q: any) => q.in('a', 'x')],
+			['empty or()', (q: any) => q.or('')],
+			['empty order column', (q: any) => q.order('')]
+		])('rejects %s', (_n, apply) => {
+			expect(() => apply(admin().from('t').select())).toThrow(
+				expect.objectContaining({ code: errCode('INVALID_ARGUMENT') })
+			);
+		});
+
+		it.each([
+			['insert(null)', (q: any) => q.insert(null)],
+			['insert([1])', (q: any) => q.insert([1])],
+			['update(array)', (q: any) => q.update([{}])],
+			['upsert(string)', (q: any) => q.upsert('x')]
+		])('rejects %s', (_n, apply) => {
+			expect(() => apply(admin().from('t'))).toThrow(
+				expect.objectContaining({ code: errCode('INVALID_ARGUMENT') })
+			);
+		});
+	});
+
 	describe('comparison, pattern, null and list operators', () => {
 		type Case = [string, (q: any) => unknown, string, string];
 		const cases: Array<Case> = [
@@ -373,6 +444,9 @@ describe('4. Filters', () => {
 			['is true', (q) => q.is('verified', true), 'verified', 'is.true'],
 			['isDistinct', (q) => q.isDistinct('score', 10), 'score', 'isdistinct.10'],
 			['in', (q) => q.in('id', [1, 2, 3]), 'id', 'in.(1,2,3)'],
+			['in (empty string is quoted)', (q) => q.in('note', ['', 'a']), 'note', 'in.("",a)'],
+			['filter in with a list', (q) => q.filter('id', 'in', [18, 25]), 'id', 'in.(18,25)'],
+			['not in with a list', (q) => q.not('id', 'in', [18, 25]), 'id', 'not.in.(18,25)'],
 			[
 				'in (quotes values that need it)',
 				(q) => q.in('city', ['New York', 'a,b', 'say "hi"']),
@@ -526,8 +600,10 @@ describe('6. Insert', () => {
 		sendMock.mockResolvedValueOnce(httpResp('', { statusCode: 201 }));
 		await expect(admin().from('people').insert({ name: 'John', age: 30 })).resolves.toEqual({
 			data: null,
+			error: null,
 			count: null,
-			status: 201
+			status: 201,
+			statusText: 'Created'
 		});
 		expect(lastReq()).toMatchObject({
 			method: 'POST',
@@ -752,6 +828,35 @@ describe('10. Stored functions (rpc)', () => {
 		expect(lastReq().url).toContain('/rpc/active?min=5&tags=%7Bx%2C%22y%20z%22%7D&limit=2');
 	});
 
+	it('get: true rejects a null argument (a query string cannot carry NULL)', () => {
+		expect(() => admin().rpc('echo_text', { a: null }, { get: true })).toThrow(
+			expect.objectContaining({ code: errCode('INVALID_ARGUMENT') })
+		);
+	});
+
+	it.each([['a/b'], ['a b'], ['../x'], ['1.2'], ['a?b']])(
+		'rejects instance id %p before any request',
+		async (id) => {
+			await expect(admin({ instanceId: id }).from('t').select()).rejects.toMatchObject({
+				code: errCode('INVALID_ARGUMENT')
+			});
+			expect(sendMock).not.toHaveBeenCalled();
+		}
+	);
+
+	it('maps INVALID_URL_PATTERN on the instance token call to an instance id error', async () => {
+		sendMock.mockRejectedValueOnce(
+			Object.assign(new Error('Please check if the URL trying to access is a correct one'), {
+				code: 'INVALID_URL_PATTERN',
+				statusCode: 404
+			})
+		);
+		await expect(admin({ instanceId: 'nope' }).from('t').select()).rejects.toMatchObject({
+			code: errCode('INVALID_ARGUMENT'),
+			message: expect.stringContaining('instance id')
+		});
+	});
+
 	it('head: true with count sends HEAD and returns the count', async () => {
 		sendMock.mockResolvedValueOnce(httpResp('', { headers: { 'content-range': '*/12' } }));
 		const res = await admin().rpc('active_people', {}, { head: true, count: 'exact' });
@@ -801,11 +906,10 @@ describe('10. Stored functions (rpc)', () => {
 		expect(lastReq().data).toEqual({ profile: { theme: 'dark' }, tags: ['js'] });
 	});
 
-	it('get: true encodes null, boolean and object arguments', async () => {
+	it('get: true encodes boolean and object arguments', async () => {
 		sendMock.mockResolvedValueOnce(rowsResp);
-		await admin().rpc('f', { a: null, b: true, c: { k: 'v' } }, { get: true });
+		await admin().rpc('f', { b: true, c: { k: 'v' } }, { get: true });
 		const params = queryOf(lastReq());
-		expect(params.get('a')).toBe('null');
 		expect(params.get('b')).toBe('true');
 		expect(params.get('c')).toBe('{"k":"v"}');
 	});
@@ -969,7 +1073,7 @@ describe('11. Admin: acting as a user', () => {
 		expect(sendMock.mock.calls[0][0].data).toBeUndefined();
 	});
 
-	it('asUser() and asUser("") act as the anonymous role', async () => {
+	it('asUser() acts as the anonymous role', async () => {
 		sendMock.mockResolvedValueOnce(tokenResp('anon-1')).mockResolvedValue(rowsResp);
 		const pg = admin();
 		await pg.asUser().from('t').select();
@@ -980,11 +1084,12 @@ describe('11. Admin: acting as a user', () => {
 			type: 'json'
 		});
 		expect(sendMock.mock.calls[1][0].headers.Authorization).toBe(bearer('anon-1'));
+	});
 
-		sendMock.mockReset();
-		queueToken('anon-2');
-		await pg.asUser('').from('t').select();
-		expect(sendMock.mock.calls[0][0].data).toEqual({ role: 'anon' });
+	it('rejects an empty user id instead of acting as anon', () => {
+		expect(() => admin().asUser('')).toThrow(
+			expect.objectContaining({ code: errCode('INVALID_ARGUMENT') })
+		);
 	});
 
 	it('throws INVALID_OPERATION without admin credentials', () => {
@@ -1008,18 +1113,18 @@ describe('12. Anonymous visitors', () => {
 	it('uses a pre-issued anonToken as is, without generating a token', async () => {
 		adminUser = false;
 		sendMock.mockResolvedValue(rowsResp);
-		await user({ anonToken: 'anon-jwt' }).from('t').select();
+		await user({ anonToken: ANON_JWT }).from('t').select();
 		expect(sendMock).toHaveBeenCalledTimes(1);
-		expect(lastReq().headers.Authorization).toBe(bearer('anon-jwt'));
+		expect(lastReq().headers.Authorization).toBe(bearer(ANON_JWT));
 	});
 
 	it('accepts options as the only argument (no app), in both clients', async () => {
 		adminUser = false;
 		sendMock.mockResolvedValue(rowsResp);
-		await new UserPostgres({ anonToken: 'anon-jwt' }).from('t').select();
-		expect(lastReq().headers.Authorization).toBe(bearer('anon-jwt'));
-		await new UserPostgres(undefined, { anonToken: 'anon-2' }).from('t').select();
-		expect(lastReq().headers.Authorization).toBe(bearer('anon-2'));
+		await new UserPostgres({ anonToken: ANON_JWT }).from('t').select();
+		expect(lastReq().headers.Authorization).toBe(bearer(ANON_JWT));
+		await new UserPostgres(undefined, { anonToken: ANON_JWT_2 }).from('t').select();
+		expect(lastReq().headers.Authorization).toBe(bearer(ANON_JWT_2));
 		expect(new Postgres({ instanceId: 'inst_1' })).toBeInstanceOf(Postgres);
 	});
 
@@ -1031,7 +1136,7 @@ describe('12. Anonymous visitors', () => {
 	it('never refreshes or retries a static anonToken on 401', async () => {
 		adminUser = false;
 		sendMock.mockRejectedValueOnce({ statusCode: 401 });
-		await expect(user({ anonToken: 'anon-jwt' }).from('t').select()).rejects.toMatchObject({
+		await expect(user({ anonToken: ANON_JWT }).from('t').select()).rejects.toMatchObject({
 			statusCode: 401
 		});
 		expect(sendMock).toHaveBeenCalledTimes(1);
@@ -1039,7 +1144,7 @@ describe('12. Anonymous visitors', () => {
 
 	it('asUser() ignores anonToken and generates its own token', async () => {
 		queueToken('user-jwt');
-		await admin({ anonToken: 'anon-jwt' }).asUser('1').from('t').select();
+		await admin({ anonToken: ANON_JWT }).asUser('1').from('t').select();
 		expect(sendMock.mock.calls[0][0].path).toBe('/postgres/c1/token');
 		expect(sendMock.mock.calls[1][0].headers.Authorization).toBe(bearer('user-jwt'));
 	});
@@ -1333,4 +1438,302 @@ describe('16. Schemas', () => {
 		expect(() => admin().schema('bad name;')).toThrow(CatalystPostgresError);
 		expect(() => admin().schema('')).toThrow(CatalystPostgresError);
 	});
+});
+
+describe('17. Response shape and extra builders', () => {
+	beforeEach(() => {
+		queueToken();
+	});
+
+	it('bulk insert sends the unique payload columns', async () => {
+		sendMock.mockResolvedValueOnce(httpResp(''));
+		await admin()
+			.from('t')
+			.insert([{ a: 1 }, { a: 2, b: 3 }]);
+		expect(queryOf(lastReq()).get('columns')).toBe('"a","b"');
+	});
+
+	it('insert defaultToNull:false sends missing=default', async () => {
+		sendMock.mockResolvedValueOnce(httpResp(''));
+		await admin().from('t').insert({ a: 1 }, { defaultToNull: false });
+		expect(lastReq().headers.Prefer).toContain('missing=default');
+	});
+
+	it('referencedTable prefixes order, limit, range and or', async () => {
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await admin()
+			.from('t')
+			.select('*, c(*)')
+			.order('n', { referencedTable: 'c' })
+			.limit(2, { referencedTable: 'c' })
+			.range(1, 3, { referencedTable: 'd' })
+			.or('a.eq.1,b.eq.2', { referencedTable: 'c' });
+		const q = queryOf(lastReq());
+		expect(q.get('c.order')).toBe('n.asc');
+		expect(q.get('c.limit')).toBe('2');
+		expect(q.get('d.offset')).toBe('1');
+		expect(q.get('d.limit')).toBe('3');
+		expect(q.get('c.or')).toBe('(a.eq.1,b.eq.2)');
+	});
+
+	it('notIn, likeAnyOf and range operators build the PostgREST filters', async () => {
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await admin()
+			.from('t')
+			.select()
+			.notIn('id', [1, 2, 2])
+			.likeAnyOf('n', ['a*', 'b*'])
+			.ilikeAllOf('m', ['%x%'])
+			.rangeGt('r', '[1,2)')
+			.rangeAdjacent('r2', '[3,4)');
+		const q = queryOf(lastReq());
+		expect(q.get('id')).toBe('not.in.(1,2)');
+		expect(q.get('n')).toBe('like(any).{a*,b*}');
+		expect(q.get('m')).toBe('ilike(all).{%x%}');
+		expect(q.get('r')).toBe('sr.[1,2)');
+		expect(q.get('r2')).toBe('adj.[3,4)');
+	});
+
+	it('csv() returns text and geojson() sets the Accept header', async () => {
+		sendMock.mockResolvedValueOnce(httpResp('a,b\n1,2'));
+		const res = await admin().from('t').select().csv();
+		expect(lastReq().headers.Accept).toBe('text/csv');
+		expect(res.data).toBe('a,b\n1,2');
+		queueToken();
+		sendMock.mockResolvedValueOnce(httpResp({ type: 'FeatureCollection' }));
+		await admin().from('t').select().geojson();
+		expect(lastReq().headers.Accept).toBe('application/geo+json');
+	});
+
+	it('rollback() and maxAffected() set Prefer', async () => {
+		sendMock.mockResolvedValueOnce(httpResp(''));
+		await admin().from('t').delete().eq('id', 1).maxAffected(1).rollback();
+		expect(lastReq().headers.Prefer).toContain('tx=rollback');
+		expect(lastReq().headers.Prefer).toContain('handling=strict');
+		expect(lastReq().headers.Prefer).toContain('max-affected=1');
+		expect(() => admin().from('t').select().maxAffected(1)).toThrow(CatalystPostgresError);
+	});
+
+	it('count is only read when requested', async () => {
+		sendMock.mockResolvedValueOnce(
+			httpResp([{ a: 1 }], { headers: { 'content-range': '0-0/9' } })
+		);
+		expect((await admin().from('t').select()).count).toBeNull();
+	});
+
+	it('rpc head with an object argument uses POST and return=minimal', async () => {
+		sendMock.mockResolvedValueOnce(httpResp(''));
+		await admin().rpc('f', { a: { b: 1 } }, { head: true });
+		expect(lastReq()).toMatchObject({ method: 'POST', data: { a: { b: 1 } } });
+		expect(lastReq().headers.Prefer).toBe('return=minimal');
+	});
+
+	it('rpc GET skips undefined arguments', async () => {
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await admin().rpc('f', { a: 1, b: undefined }, { get: true });
+		expect(queryOf(lastReq()).has('b')).toBe(false);
+	});
+});
+
+describe('18. Empty values and special characters', () => {
+	beforeEach(() => {
+		queueToken();
+	});
+
+	const getQuery = async (build: (c: ReturnType<typeof admin>) => PromiseLike<unknown>) => {
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await build(admin());
+		return queryOf(lastReq());
+	};
+
+	it('a blank column list selects every column', async () => {
+		const pg = admin();
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await pg.from('t').select('');
+		expect(queryOf(lastReq()).get('select')).toBe('*');
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await pg.from('t').select('   ');
+		expect(queryOf(lastReq()).get('select')).toBe('*');
+	});
+
+	it('empty strings and lists reach the server as empty values', async () => {
+		const q = await getQuery((c) =>
+			c.from('t').eq('a', '').in('b', ['']).in('c', []).in('d', ['', 'x'])
+		);
+		expect(q.get('a')).toBe('eq.');
+		expect(q.get('b')).toBe('in.("")');
+		expect(q.get('c')).toBe('in.()');
+		expect(q.get('d')).toBe('in.("",x)');
+	});
+
+	it('values with reserved characters stay in one parameter', async () => {
+		const value = 'a&b=c #1 50% + ö 🎉\nx';
+		const q = await getQuery((c) => c.from('t').select('x').eq('a', value));
+		expect(q.get('a')).toBe(`eq.${value}`);
+		expect([...q.keys()].sort()).toEqual(['a', 'select']);
+	});
+
+	it('in() quotes commas, parentheses, quotes and backslashes', async () => {
+		const q = await getQuery((c) =>
+			c.from('t').in('a', ['a,b', 'c d', 'e"f', 'g(h)', 'i\\j', 'plain'])
+		);
+		expect(q.get('a')).toBe('in.("a,b","c d","e\\"f","g(h)","i\\\\j",plain)');
+	});
+
+	it('bulk insert escapes quotes in payload column names', async () => {
+		sendMock.mockResolvedValueOnce(httpResp(''));
+		await admin()
+			.from('t')
+			.insert([{ 'a b': 1 }, { 'd"e': 2 }]);
+		expect(queryOf(lastReq()).get('columns')).toBe('"a b","d\\"e"');
+	});
+
+	it('a column name cannot inject another parameter', async () => {
+		const q = await getQuery((c) => c.from('t').select().eq('a=1&select', 1));
+		expect(q.get('a=1&select')).toBe('eq.1');
+		expect(q.get('select')).toBe('*');
+	});
+
+	it('rpc GET encodes special characters in argument values', async () => {
+		const value = 'a,b "c" ö 🎉 &=#%+';
+		const q = await getQuery((c) => c.rpc('f', { t: value }, { get: true }));
+		expect(q.get('t')).toBe(value);
+	});
+
+	it('rpc POST keeps special characters in the JSON body', async () => {
+		sendMock.mockResolvedValueOnce(httpResp([]));
+		await admin().rpc('f', { t: 'a,b "c" ö 🎉\n&=#%' });
+		expect(lastReq().data).toEqual({ t: 'a,b "c" ö 🎉\n&=#%' });
+	});
+
+	it.each([
+		['table', (c: ReturnType<typeof admin>) => c.from('bad table!')],
+		['table', (c: ReturnType<typeof admin>) => c.from('a/b')],
+		['table', (c: ReturnType<typeof admin>) => c.from('')],
+		['function name', (c: ReturnType<typeof admin>) => c.rpc('f?x=1')],
+		['function name', (c: ReturnType<typeof admin>) => c.rpc('')],
+		['schema', (c: ReturnType<typeof admin>) => c.schema('a"b').from('t')]
+	])('rejects an unsafe %s', (_name, build) => {
+		expect(() => build(admin())).toThrow(
+			expect.objectContaining({ code: errCode('INVALID_ARGUMENT') })
+		);
+	});
+
+	it('asUser and instance ids reject special characters', () => {
+		expect(() => admin().asUser('bad id!')).toThrow();
+		expect(() => admin().asUser('')).toThrow();
+		expect(() => admin().asUser('a/b')).toThrow();
+	});
+
+	it.each(['abc', 'user1', '12a', 'a/b', 'bad id!', '1 2', '-1', '1.5', '١٢٣', '123\n'])(
+		'asUser(%j) names the digits-only rule',
+		(id) => {
+			expect(() => admin().asUser(id)).toThrow(
+				expect.objectContaining({
+					code: errCode('INVALID_ARGUMENT'),
+					message: expect.stringContaining('digits only')
+				})
+			);
+		}
+	);
+});
+
+describe('19. select() argument validation', () => {
+	it.each([null, 123, {}, true, ['a'], () => 'a'])(
+		'select(%p) throws INVALID_ARGUMENT',
+		(cols) => {
+			expect(() =>
+				admin()
+					.from('t')
+					.select(cols as never)
+			).toThrow(expect.objectContaining({ code: errCode('INVALID_ARGUMENT') }));
+		}
+	);
+
+	it.each([null, 'x', 5, [] as Array<unknown>])(
+		'select("*", %p) throws INVALID_ARGUMENT',
+		(opts) => {
+			expect(() =>
+				admin()
+					.from('t')
+					.select('*', opts as never)
+			).toThrow(expect.objectContaining({ code: errCode('INVALID_ARGUMENT') }));
+		}
+	);
+});
+
+describe('20. Bulk upsert with defaultToNull false', () => {
+	beforeEach(() => {
+		queueToken();
+	});
+
+	const run = async (apply: (q: any) => unknown) => {
+		await apply(admin().from('t'));
+		return queryOf(lastReq());
+	};
+
+	it('sends columns for rows with different keys', async () => {
+		const p = await run((q) =>
+			q.upsert(
+				[
+					{ id: 1, a: 'x' },
+					{ id: 2, b: 'y' }
+				],
+				{ defaultToNull: false }
+			)
+		);
+		expect(p.get('columns')).toBe('"id","a","b"');
+	});
+
+	it('lets upsert override columns', async () => {
+		const p = await run((q) => q.upsert([{ id: 1, a: 'x' }], { columns: ['id', 'a'] }));
+		expect(p.get('columns')).toBe('id,a');
+	});
+});
+
+describe('toPostgresError with quoted server messages', () => {
+	const { toPostgresError } =
+		require('../src/utils/error') as typeof import('../src/utils/error');
+
+	const { inspect } = require('util') as typeof import('util');
+	const body = JSON.stringify({
+		code: '23505',
+		message: 'duplicate key value violates unique constraint "t_pkey"',
+		details: 'Key (id)=(1) already exists.'
+	});
+
+	it('parses a body whose text was escaped by util.inspect', () => {
+		const err = toPostgresError({ statusCode: 409, message: inspect(body) }) as any;
+		expect(err.code).toBe('app/HTTP_ERROR_409');
+		expect(err.message).toBe('duplicate key value violates unique constraint "t_pkey"');
+		expect(err.value.code).toBe('23505');
+	});
+
+	it('parses a body with both quote kinds in the text', () => {
+		const both = JSON.stringify({
+			code: '42501',
+			message: `new row for "t" violates it's policy`
+		});
+		const err = toPostgresError({ statusCode: 403, message: inspect(both) }) as any;
+		expect(err.value.code).toBe('42501');
+		expect(err.message).toBe(`new row for "t" violates it's policy`);
+	});
+
+	it('prefers the raw body when the transport provides it', () => {
+		const err = toPostgresError({ statusCode: 409, message: 'garbled', data: body }) as any;
+		expect(err.value.code).toBe('23505');
+	});
+});
+
+describe('anonToken validation', () => {
+	it.each([['a.b.c'], [' '], [''], ['a b.c.d'], ['x'.repeat(10001)], [123], [`${ANON_JWT}\n`]])(
+		'rejects %p with INVALID_ARGUMENT instead of falling back to admin',
+		async (bad) => {
+			sendMock.mockResolvedValue(rowsResp);
+			await expect(
+				new UserPostgres({ anonToken: bad as any }).from('t').select()
+			).rejects.toMatchObject({ code: 'app/INVALID_ARGUMENT' });
+			expect(sendMock).not.toHaveBeenCalled();
+		}
+	);
 });

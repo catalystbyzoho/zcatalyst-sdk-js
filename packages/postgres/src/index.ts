@@ -1,5 +1,5 @@
 /**
- * Catalyst Postgres — Supabase-style access to a managed PostgreSQL cluster (Node.js).
+ * Catalyst Postgres — PostgREST-style access to a managed PostgreSQL cluster (Node.js).
  *
  * @module @zcatalyst/postgres
  * @packageDocumentation
@@ -11,8 +11,21 @@ export { PostgresQueryBuilder } from './query-builder.js';
 export { CatalystPostgresError } from './utils/error.js';
 export type {
 	IPostgresClusterInstance,
+	IPostgresInsertOptions,
+	IPostgresMutationOptions,
 	IPostgresOptions,
+	IPostgresOrderOptions,
+	IPostgresReferencedTableOptions,
 	IPostgresResponse,
+	IPostgresRpcOptions,
+	IPostgresSelectOptions,
+	IPostgresTextSearchOptions,
+	IPostgresUpsertOptions,
 	PostgresCountType,
-	PostgresFilterOperator
+	PostgresFilterOperator,
+	PostgresFilterValue,
+	PostgresReturning,
+	PostgresRowInput,
+	PostgresRowsInput,
+	PostgresTextSearchType
 } from './utils/types.js';
