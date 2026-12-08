@@ -1,5 +1,10 @@
 # @zcatalyst/auth
 
+## [1.0.1](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.2.0) - 2026-12-08
+
+### Bug Fixes
+- encode IAM iframe sign-in query parameters [`#68`](https://github.com/catalystbyzoho/zcatalyst-sdk-js/pull/68)
+
 ## [1.0.0](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.0.0) - 2026-09-21
 
 ### Features
