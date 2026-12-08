@@ -62,7 +62,7 @@ export function buildPopupLoginUrl(
 		| 'signInProvidersOnly'
 		| 'forgotPasswordCssUrl'
 		| 'forgotPasswordId'
-		| 'is_customize_forgot_password'
+		| 'isCustomizeForgotPassword'
 		| 'redirectUrl'
 		| 'serviceUrl'
 	>
@@ -84,8 +84,8 @@ export function buildPopupLoginUrl(
 	if (config.forgotPasswordId) {
 		hashParams.set('forgot_password_id', config.forgotPasswordId);
 	}
-	if (config.is_customize_forgot_password !== undefined) {
-		hashParams.set('is_customize_fp', String(config.is_customize_forgot_password));
+	if (config.isCustomizeForgotPassword !== undefined) {
+		hashParams.set('is_customize_fp', String(config.isCustomizeForgotPassword));
 	}
 	if (config.redirectUrl) {
 		hashParams.set('redirect_url', config.redirectUrl);
