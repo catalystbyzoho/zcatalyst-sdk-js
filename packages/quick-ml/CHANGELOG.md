@@ -1,5 +1,10 @@
 # @zcatalyst/quickml
 
+## [1.1.0](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.2.0) - 2026-12-08
+
+### Features
+- added new methods in quickml [`#33`](https://github.com/catalystbyzoho/zcatalyst-sdk-js/pull/33)
+
 ## [1.0.0](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.0.0) - 2026-09-21
 
 - First stable release.
