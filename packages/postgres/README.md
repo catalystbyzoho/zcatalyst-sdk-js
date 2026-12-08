@@ -57,10 +57,9 @@ Reads send `Accept-Profile`, writes and POST RPC send `Content-Profile`. The sch
 
 | Value | Source |
 |---|---|
-| Cluster id | env `CLUSTER_ID`, else `ZC_CLUSTER_ID` (browser: the `/sdk/init` value) |
+| Cluster id | env `CLUSTER_ID` (browser: the `/sdk/init` value) |
 | Instance id (optional) | `options.instanceId`, else env `POSTGRES_INSTANCE_ID`; when set, the token is requested from `/postgres/{clusterId}/instance/{instanceId}/token` |
-| Instance domain | with an instance id and no env domain (backup cluster), `getClusterInstance()` (`GET /postgres/{clusterId}/instance/{instanceId}`) supplies `data_api_url`; with no instance id the domain comes from env |
-| Token server (optional) | env `ZC_POSTGRES_TOKEN_SERVER`; used only for the token request, e.g. when serving locally. The query domain is unaffected |
+| Instance domain | with an instance id and no env domain (backup cluster), the SDK reads `data_api_url` from the instance details (`GET /postgres/{clusterId}/instance/{instanceId}`); with no instance id the domain comes from env |
 | Query domain | env `POSTGRES_DOMAIN`, else `ZC_POSTGRES_DOMAIN` (browser: the `/sdk/init` value) |
 
 ## Notes
@@ -74,7 +73,7 @@ Catalyst has no anonymous session, and an `anon` token needs admin credentials. 
 (function/AppSail, Security Rule `authentication: optional`) fetch it and pass it to the browser:
 
 ```ts
-const pg = new Postgres(app, { anonToken }); // queries run as the `anon` database role
+const pg = new Postgres({ anonToken }); // browser only: queries run as the `anon` database role
 ```
 
 The token is used as is (never refreshed). Restrict what the `anon` role can access in the database.

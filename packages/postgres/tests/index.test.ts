@@ -409,6 +409,12 @@ describe('4. Filters', () => {
 			['non-string column', (q: any) => q.eq(5, 1)],
 			['bad operator', (q: any) => q.filter('a', 'eq=1&x', 1)],
 			['non-array in()', (q: any) => q.in('a', 'x')],
+			['insert columns as a string', (q: any) => q.insert({ a: 1 }, { columns: 'a,b' })],
+			[
+				'insert columns with a non-string',
+				(q: any) => q.insert({ a: 1 }, { columns: ['a', 5] })
+			],
+			['upsert columns as a string', (q: any) => q.upsert({ a: 1 }, { columns: 'a,b' })],
 			['empty or()', (q: any) => q.or('')],
 			['empty order column', (q: any) => q.order('')]
 		])('rejects %s', (_n, apply) => {
@@ -1018,6 +1024,42 @@ describe('10. Stored functions (rpc)', () => {
 		expect(() => q().range(0, 4)).not.toThrow();
 	});
 
+	it('keeps bigint and numeric values exact', async () => {
+		sendMock.mockResolvedValueOnce(
+			httpResp(
+				'[{"id":9007199254740993,"ref":73053000000305001,"small":42,"amount":12345678901234567890.1234567891,"price":10.50,"f":0.30000000000000004,"s":"9007199254740993","neg":-9007199254740993}]'
+			)
+		);
+		const { data } = await admin().from('r2_big').select('*');
+		expect(data).toEqual([
+			{
+				id: BigInt('9007199254740993'),
+				ref: BigInt('73053000000305001'),
+				small: 42,
+				amount: '12345678901234567890.1234567891',
+				price: 10.5,
+				f: 0.30000000000000004,
+				s: '9007199254740993',
+				neg: BigInt('-9007199254740993')
+			}
+		]);
+	});
+
+	it('writes bigint values exactly and filters with them', async () => {
+		await admin()
+			.from('r2_big')
+			.insert({ id: BigInt('9007199254740999'), tags: [BigInt(1)] });
+		expect(lastReq().data).toEqual({ id: '9007199254740999', tags: ['1'] });
+		await admin()
+			.from('r2_big')
+			.select()
+			.eq('id', BigInt('9007199254740999'))
+			.in('ref', [BigInt('73053000000305001')]);
+		const q = queryOf(lastReq());
+		expect(q.get('id')).toBe('eq.9007199254740999');
+		expect(q.get('ref')).toBe('in.(73053000000305001)');
+	});
+
 	it('throws UNPARSABLE_RESPONSE when the function returns a non-JSON body', async () => {
 		sendMock.mockResolvedValueOnce(httpResp('not json'));
 		await expect(admin().rpc('f')).rejects.toMatchObject({
@@ -1110,6 +1152,14 @@ describe('11. Admin: acting as a user', () => {
 // ---------------------------------------------------------------------------
 
 describe('12. Anonymous visitors', () => {
+	// anonToken is browser-only
+	beforeAll(() => {
+		(globalThis as any).window = {};
+	});
+	afterAll(() => {
+		delete (globalThis as any).window;
+	});
+
 	it('uses a pre-issued anonToken as is, without generating a token', async () => {
 		adminUser = false;
 		sendMock.mockResolvedValue(rowsResp);
@@ -1224,38 +1274,14 @@ describe('13. Instances (backup cluster)', () => {
 		expect(allReqs().some((c) => c.path === '/postgres/c1/instance/i1')).toBe(false);
 	});
 
-	describe('getClusterInstance()', () => {
-		it('returns the instance details', async () => {
-			const details = {
-				id: 'i1',
-				data_api_url: 'https://x',
-				status: 'RUNNING',
-				is_primary: false
-			};
-			sendMock.mockResolvedValueOnce({ data: { data: details } });
-			await expect(admin({ instanceId: 'i1' }).getClusterInstance()).resolves.toEqual(
-				details
-			);
-			expect(lastReq()).toMatchObject({
-				method: 'GET',
-				path: '/postgres/c1/instance/i1',
-				user: 'admin'
-			});
-		});
-
-		it('accepts an unwrapped response body', async () => {
-			sendMock.mockResolvedValueOnce({ data: { id: 'i1', status: 'RUNNING' } });
-			await expect(admin({ instanceId: 'i1' }).getClusterInstance()).resolves.toMatchObject({
-				status: 'RUNNING'
-			});
-		});
-
-		it('throws INVALID_OPERATION when no instance id is configured', async () => {
-			await expect(admin().getClusterInstance()).rejects.toMatchObject({
-				code: errCode('INVALID_OPERATION')
-			});
-			expect(sendMock).not.toHaveBeenCalled();
-		});
+	it('accepts an unwrapped instance response body', async () => {
+		delete process.env.POSTGRES_DOMAIN;
+		sendMock
+			.mockResolvedValueOnce({ data: { id: 'i1', data_api_url: 'https://b.example.com' } })
+			.mockResolvedValueOnce(tokenResp())
+			.mockResolvedValue(rowsResp);
+		await admin({ instanceId: 'i1' }).from('t').select();
+		expect(lastReq().url).toBe('https://b.example.com/t?select=*');
 	});
 });
 
@@ -1725,7 +1751,25 @@ describe('toPostgresError with quoted server messages', () => {
 	});
 });
 
+describe('anonToken on the server', () => {
+	it('throws INVALID_OPERATION outside the browser', async () => {
+		sendMock.mockResolvedValue(rowsResp);
+		await expect(
+			new UserPostgres({ anonToken: ANON_JWT }).from('t').select()
+		).rejects.toMatchObject({ code: 'app/INVALID_OPERATION' });
+		expect(sendMock).not.toHaveBeenCalled();
+	});
+});
+
 describe('anonToken validation', () => {
+	// anonToken is browser-only
+	beforeAll(() => {
+		(globalThis as any).window = {};
+	});
+	afterAll(() => {
+		delete (globalThis as any).window;
+	});
+
 	it.each([['a.b.c'], [' '], [''], ['a b.c.d'], ['x'.repeat(10001)], [123], [`${ANON_JWT}\n`]])(
 		'rejects %p with INVALID_ARGUMENT instead of falling back to admin',
 		async (bad) => {

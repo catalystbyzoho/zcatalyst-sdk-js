@@ -1,4 +1,5 @@
 import { CatalystPostgresError } from './utils/error.js';
+import { jsonSafe, parseJson } from './utils/json.js';
 import {
 	IPostgresInsertOptions,
 	IPostgresMutationOptions,
@@ -107,7 +108,7 @@ function scalar(value: unknown): string {
 		throw invalid('The value provided for the filter must be a finite number.', value);
 	}
 	if (value !== null && typeof value === 'object') {
-		return JSON.stringify(value);
+		return JSON.stringify(jsonSafe(value));
 	}
 	return String(value);
 }
@@ -123,7 +124,7 @@ function formatValue(value: FilterValue): string {
 		return `{${value.map(quote).join(',')}}`;
 	}
 	if (typeof value === 'object') {
-		return JSON.stringify(value);
+		return JSON.stringify(jsonSafe(value));
 	}
 	return scalar(value);
 }
@@ -162,6 +163,17 @@ const STATUS_TEXT: Record<number, string> = {
 	204: 'No Content',
 	206: 'Partial Content'
 };
+
+/** Joins the `columns` option; it must be an array of column names, not a comma separated string. */
+function columnList(columns: unknown): string {
+	if (!Array.isArray(columns) || columns.some((c) => typeof c !== 'string' || c.trim() === '')) {
+		throw invalid(
+			'The value provided for columns must be an array of column names, e.g. ["id", "name"].',
+			columns
+		);
+	}
+	return columns.join(',');
+}
 
 /** Unique, double-quoted keys of a bulk payload (PostgREST `columns=`). */
 function payloadColumns(values: unknown): string | undefined {
@@ -346,9 +358,10 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		if (options.defaultToNull === false) {
 			this.#prefer.missing = 'default';
 		}
-		const columns = options.columns?.length
-			? options.columns.join(',')
-			: payloadColumns(values);
+		const columns =
+			options.columns == null || (Array.isArray(options.columns) && !options.columns.length)
+				? payloadColumns(values)
+				: columnList(options.columns);
 		if (columns) {
 			this.#setParam('columns', columns);
 		}
@@ -388,9 +401,10 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		if (options.count) {
 			this.#prefer.count = options.count;
 		}
-		const columns = options.columns?.length
-			? options.columns.join(',')
-			: payloadColumns(values);
+		const columns =
+			options.columns == null || (Array.isArray(options.columns) && !options.columns.length)
+				? payloadColumns(values)
+				: columnList(options.columns);
 		if (columns) {
 			this.#setParam('columns', columns);
 		}
@@ -498,7 +512,10 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 		return this.filter(column, 'isdistinct', value);
 	}
 	/** column IN (values) */
-	in(column: string, values: Array<string | number | boolean | Date>): PostgresQueryBuilder<T> {
+	in(
+		column: string,
+		values: Array<string | number | bigint | boolean | Date>
+	): PostgresQueryBuilder<T> {
 		assertColumn(column);
 		if (!Array.isArray(values)) {
 			throw invalid('The value provided for values must be an array.', values);
@@ -510,7 +527,7 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 	/** column NOT IN (values) */
 	notIn(
 		column: string,
-		values: Array<string | number | boolean | Date>
+		values: Array<string | number | bigint | boolean | Date>
 	): PostgresQueryBuilder<T> {
 		assertColumn(column);
 		if (!Array.isArray(values)) {
@@ -768,7 +785,7 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 			table: this.#table,
 			query,
 			headers,
-			body: this.#body
+			body: jsonSafe(this.#body)
 		});
 
 		let data: unknown = null;
@@ -776,7 +793,7 @@ export class PostgresQueryBuilder<T = Record<string, unknown>> implements Promis
 			data = res.data;
 		} else if (!this.#head && typeof res.data === 'string' && res.data.length > 0) {
 			try {
-				data = JSON.parse(res.data);
+				data = parseJson(res.data);
 			} catch {
 				throw new CatalystPostgresError(
 					'UNPARSABLE_RESPONSE',

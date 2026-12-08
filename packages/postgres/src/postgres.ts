@@ -64,7 +64,7 @@ function splitArgs(
 
 /**
  * User-scoped access to a Catalyst Postgres cluster (PostgREST table API).
- * Queries run as the logged-in user, or as the anonymous role when `anonToken` is supplied.
+ * Queries run as the logged-in user, or, in the browser, as the anonymous role when `anonToken` is supplied.
  */
 export class Postgres implements Component {
 	protected readonly app?: unknown;
@@ -75,8 +75,8 @@ export class Postgres implements Component {
 
 	/**
 	 * Creates a Postgres client. Cluster id and domain come from env or request headers.
-	 * `app` is optional (not needed in the browser); `anonToken` and `instanceId` work in both
-	 * environments. Use `new Postgres()`, `new Postgres(options)` or `new Postgres(app, options)`.
+	 * `app` is optional (not needed in the browser); `anonToken` is browser-only and `instanceId`
+	 * is server-only. Use `new Postgres()`, `new Postgres(options)` or `new Postgres(app, options)`.
 	 */
 	constructor(options?: IPostgresOptions);
 	constructor(app?: unknown, options?: IPostgresOptions);
@@ -113,12 +113,10 @@ export class Postgres implements Component {
 	}
 
 	/**
-	 * Fetches the details of the configured instance
-	 * (`GET /postgres/{clusterId}/instance/{instanceId}`), including `data_api_url`, its query domain.
-	 * @returns The instance details.
-	 * @throws {CatalystPostgresError} when no instance id is configured.
+	 * Internal: fetches the configured instance (`GET /postgres/{clusterId}/instance/{instanceId}`);
+	 * `data_api_url` is its query domain.
 	 */
-	async getClusterInstance(): Promise<IPostgresClusterInstance> {
+	async #getClusterInstance(): Promise<IPostgresClusterInstance> {
 		const instanceId = resolveInstanceId(this.options);
 		if (!instanceId) {
 			throw new CatalystPostgresError(
@@ -153,7 +151,7 @@ export class Postgres implements Component {
 		if (!resolveInstanceId(this.options) || resolveEnvDomain()) {
 			return resolveDomain();
 		}
-		this.#instanceDomain ??= this.getClusterInstance().then(
+		this.#instanceDomain ??= this.#getClusterInstance().then(
 			(cluster) => normalizeDomain(cluster.data_api_url),
 			(e) => {
 				this.#instanceDomain = undefined;

@@ -18,7 +18,7 @@ export interface IPostgresOptions {
 	schema?: string;
 }
 
-/** Cluster details returned by `getClusterInstance()`. */
+/** Cluster details of a Postgres instance. */
 export interface IPostgresClusterInstance {
 	id: string;
 	instance_id?: string;
@@ -81,7 +81,7 @@ export type PostgresFilterOperator =
 
 /** A value accepted by the filter methods (`eq`, `in`, `contains`, `match`, ...). */
 export type PostgresFilterValue =
-	string | number | boolean | Date | null | Array<unknown> | Record<string, unknown>;
+	string | number | bigint | boolean | Date | null | Array<unknown> | Record<string, unknown>;
 
 /** Full-text search flavour used by `textSearch()`. */
 export type PostgresTextSearchType = 'plain' | 'phrase' | 'websearch';

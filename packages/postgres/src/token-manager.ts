@@ -75,7 +75,12 @@ export class TokenManager {
 		const scope = this.#scope;
 		let request: IRequestConfig;
 		if (scope.kind === 'user') {
-			request = { path: tokenPath, user: CREDENTIAL_USER.user };
+			request = {
+				path: tokenPath,
+				user: CREDENTIAL_USER.user,
+				data: { role: 'authenticated' },
+				type: RequestType.JSON
+			};
 		} else {
 			const body =
 				scope.userId === 'anon'

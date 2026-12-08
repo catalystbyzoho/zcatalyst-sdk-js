@@ -25,6 +25,13 @@ const INSTANCE_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** Resolves the optional instance id: `options.instanceId`, then env `POSTGRES_INSTANCE_ID`. */
 export function resolveInstanceId(options: IPostgresOptions): string | undefined {
+	if (options.instanceId && typeof window !== 'undefined') {
+		throw new CatalystPostgresError(
+			'INVALID_OPERATION',
+			'instanceId is not supported in the browser; use it from server-side code.',
+			options.instanceId
+		);
+	}
 	const instanceId = options.instanceId || env('POSTGRES_INSTANCE_ID');
 	if (instanceId === undefined) {
 		return undefined;
@@ -43,9 +50,9 @@ export function resolveInstanceId(options: IPostgresOptions): string | undefined
 	return instanceId;
 }
 
-/** Domain set through env, if any. */
+/** Domain set through env `POSTGRES_DOMAIN`, if any; it is the only one that skips the instance lookup. */
 export function resolveEnvDomain(): string | undefined {
-	return env('POSTGRES_DOMAIN') ?? env('ZC_POSTGRES_DOMAIN');
+	return env('POSTGRES_DOMAIN');
 }
 
 /** Optional token server (env `ZC_POSTGRES_TOKEN_SERVER`) used only for the token request, e.g. when serving locally. */
@@ -68,7 +75,9 @@ export function normalizeDomain(domain: string | undefined): string {
 
 /** Resolves the query domain: env `POSTGRES_DOMAIN`, then `ZC_POSTGRES_DOMAIN`, then (browser) the `/sdk/init` value. */
 export function resolveDomain(): string {
-	return normalizeDomain(resolveEnvDomain() ?? stored('POSTGRES_DOMAIN'));
+	return normalizeDomain(
+		resolveEnvDomain() ?? env('ZC_POSTGRES_DOMAIN') ?? stored('POSTGRES_DOMAIN')
+	);
 }
 
 const MAX_TOKEN_LENGTH = 10000;
@@ -89,11 +98,17 @@ function decodesToJson(segment: string): boolean {
 /**
  * Validates a pre-issued anon token: a JWT of three base64url segments (header and payload
  * are JSON objects) with no whitespace and at most 10000 characters. `undefined`/`null` mean
- * no token was supplied.
+ * no token was supplied. Browser only: it throws on the server.
  */
 export function validAnonToken(token: unknown): string | undefined {
 	if (token === undefined || token === null) {
 		return undefined;
+	}
+	if (typeof window === 'undefined') {
+		throw new CatalystPostgresError(
+			'INVALID_OPERATION',
+			'anonToken is only supported in the browser. On the server, use admin credentials with asUser() or a user-scoped app.'
+		);
 	}
 	const parts = typeof token === 'string' ? token.split('.') : [];
 	if (
