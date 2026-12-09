@@ -140,7 +140,7 @@ Redirect users to Catalyst's hosted authentication page:
 import { zcAuth } from "@zcatalyst/auth/web";
 
 // Redirect to hosted sign-in page
-await zcAuth.hostedSignIn('https://your-app.com/dashboard');
+await zcAuth.hostedSignIn('/dashboard');
 ```
 
 ### Environment Support
@@ -307,7 +307,7 @@ await zcAuth.signIn('login-container', {
 Redirects users to Catalyst's [Hosted Authentication](https://docs.catalyst.zoho.com/en/cloud-scale/help/authentication/native-catalyst-authentication/hosted-authentication-type/introduction/) page for sign-in.
 
 **Parameters:**
-- `redirectUrl` (string, optional): URL to redirect to after authentication (defaults to `'/'`)
+- `redirectUrl` (string, optional): path to redirect to after authentication (defaults to `'/'`).
 
 **Returns:** Promise<void>
 
