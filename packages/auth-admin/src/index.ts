@@ -83,6 +83,7 @@ export class ZCAuth {
 			type: 'auto'
 		}
 	): CatalystApp {
+		let appConfig: Record<string, string | number | Credential | Object>;
 		switch (type) {
 			case INIT_TYPE.advancedio:
 				if (!options || typeof options.headers !== 'object') {
@@ -92,10 +93,10 @@ export class ZCAuth {
 						options
 					);
 				}
-				appOptions = this.#loadOptionsFromObj(
+				appConfig = this.#loadOptionsFromObj(
 					options['headers'] as unknown as Record<string, string>
 				);
-				appOptions.credential = new CatalystCredential(
+				appConfig.credential = new CatalystCredential(
 					options['headers'] as unknown as Record<string, string | undefined>,
 					scope
 				);
@@ -108,10 +109,10 @@ export class ZCAuth {
 						options
 					);
 				}
-				appOptions = this.#loadOptionsFromObj(
+				appConfig = this.#loadOptionsFromObj(
 					options['catalystHeaders'] as unknown as Record<string, string>
 				);
-				appOptions.credential = new CatalystCredential(
+				appConfig.credential = new CatalystCredential(
 					options['catalystHeaders'] as unknown as Record<string, string>,
 					scope
 				);
@@ -131,8 +132,8 @@ export class ZCAuth {
 						appName
 					);
 				}
-				appOptions = options;
-				appOptions.credential = new ApplicationCustomCredential(
+				appConfig = options;
+				appConfig.credential = new ApplicationCustomCredential(
 					options['credential'] as unknown as Record<string, string>
 				);
 				break;
@@ -152,10 +153,12 @@ export class ZCAuth {
 					options
 				);
 		}
-		const catalystApp = new CatalystApp(appOptions);
+		const catalystApp = new CatalystApp(appConfig);
 		if (appName !== undefined && isNonEmptyString(appName)) {
+			// named apps must not replace the default credentials used by components created without an app
 			this.#appCollection[appName] = catalystApp;
 		} else {
+			appOptions = appConfig;
 			this.#appCollection[DEFAULT_APP_NAME] = catalystApp;
 		}
 		return catalystApp;
@@ -410,6 +413,16 @@ export class CatalystApp {
 		if (this.credential instanceof TicketCredential) {
 			const token = await this.credential.getToken();
 			this.setTicketHeader(headers, token.ticket);
+			req.headers = headers;
+			return;
+		}
+		if (this.credential instanceof ApplicationCustomCredential) {
+			const token = await this.credential.getToken();
+			if (typeof token.access_token === 'string' && token.access_token.length > 0) {
+				this.setOauthHeader(headers, token.access_token);
+			} else if (typeof token.ticket === 'string' && token.ticket.length > 0) {
+				this.setTicketHeader(headers, token.ticket);
+			}
 			req.headers = headers;
 			return;
 		}
