@@ -21,7 +21,7 @@ export function resolveClusterId(): string {
 	return clusterId as string;
 }
 
-const INSTANCE_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const INSTANCE_ID_PATTERN = /^\d+$/;
 
 /** Resolves the optional instance id: `options.instanceId`, then env `POSTGRES_INSTANCE_ID`. */
 export function resolveInstanceId(options: IPostgresOptions): string | undefined {
@@ -43,7 +43,7 @@ export function resolveInstanceId(options: IPostgresOptions): string | undefined
 	if (!INSTANCE_ID_PATTERN.test(instanceId)) {
 		throw new CatalystPostgresError(
 			'INVALID_ARGUMENT',
-			'The value provided for instance_id is invalid. Use the instance id shown in the console (letters, digits, "-" and "_" only).',
+			'The value provided for instance_id is invalid. Use the instance id shown in the console (digits only).',
 			instanceId
 		);
 	}

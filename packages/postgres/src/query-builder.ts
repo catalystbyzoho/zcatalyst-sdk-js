@@ -55,9 +55,18 @@ function invalid(message: string, value?: unknown): CatalystPostgresError {
 	return new CatalystPostgresError('INVALID_ARGUMENT', message, value);
 }
 
+// a column name cannot start with punctuation such as `[`, `(` or `,`
+const BAD_COLUMN_START = /^[\s[\]{}()<>,.;:&=?#!*+\-/\\|^~@%'`]/;
+
 function assertColumn(column: unknown, name = 'column'): void {
 	if (typeof column !== 'string' || column.trim() === '') {
 		throw invalid(`The value provided for ${name} must be a non-empty string.`, column);
+	}
+	if (BAD_COLUMN_START.test(column)) {
+		throw invalid(
+			`The value provided for ${name} is not a valid column name: ${column}.`,
+			column
+		);
 	}
 }
 

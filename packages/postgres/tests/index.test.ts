@@ -840,7 +840,7 @@ describe('10. Stored functions (rpc)', () => {
 		);
 	});
 
-	it.each([['a/b'], ['a b'], ['../x'], ['1.2'], ['a?b']])(
+	it.each([['a/b'], ['a b'], ['../x'], ['1.2'], ['a?b'], ['abc'], ['inst_1'], ['1-2']])(
 		'rejects instance id %p before any request',
 		async (id) => {
 			await expect(admin({ instanceId: id }).from('t').select()).rejects.toMatchObject({
@@ -857,7 +857,7 @@ describe('10. Stored functions (rpc)', () => {
 				statusCode: 404
 			})
 		);
-		await expect(admin({ instanceId: 'nope' }).from('t').select()).rejects.toMatchObject({
+		await expect(admin({ instanceId: '999' }).from('t').select()).rejects.toMatchObject({
 			code: errCode('INVALID_ARGUMENT'),
 			message: expect.stringContaining('instance id')
 		});
@@ -1175,12 +1175,12 @@ describe('12. Anonymous visitors', () => {
 		expect(lastReq().headers.Authorization).toBe(bearer(ANON_JWT));
 		await new UserPostgres(undefined, { anonToken: ANON_JWT_2 }).from('t').select();
 		expect(lastReq().headers.Authorization).toBe(bearer(ANON_JWT_2));
-		expect(new Postgres({ instanceId: 'inst_1' })).toBeInstanceOf(Postgres);
+		expect(new Postgres({ instanceId: '101' })).toBeInstanceOf(Postgres);
 	});
 
 	it('treats a first argument with non-option keys as the app', () => {
 		const app = { credential: {} };
-		expect(() => new Postgres(app, { instanceId: 'inst_1' })).not.toThrow();
+		expect(() => new Postgres(app, { instanceId: '101' })).not.toThrow();
 	});
 
 	it('never refreshes or retries a static anonToken on 401', async () => {
@@ -1208,26 +1208,26 @@ describe('13. Instances (backup cluster)', () => {
 	it('requests an instance token when instanceId is an option', async () => {
 		adminUser = false;
 		queueToken();
-		await user({ instanceId: 'i1' }).from('t').select();
-		expect(sendMock.mock.calls[0][0].path).toBe('/postgres/c1/instance/i1/token');
+		await user({ instanceId: '1001' }).from('t').select();
+		expect(sendMock.mock.calls[0][0].path).toBe('/postgres/c1/instance/1001/token');
 	});
 
 	it('requests an instance token when POSTGRES_INSTANCE_ID is set', async () => {
-		process.env.POSTGRES_INSTANCE_ID = 'env-i';
+		process.env.POSTGRES_INSTANCE_ID = '2002';
 		queueToken();
 		await admin().asUser('9').from('t').select();
 		expect(sendMock.mock.calls[0][0]).toMatchObject({
 			user: 'admin',
-			path: '/postgres/c1/instance/env-i/token',
+			path: '/postgres/c1/instance/2002/token',
 			data: { role: 'authenticated', user_id: '9' }
 		});
 	});
 
 	it('the instanceId option takes priority over the env variable', async () => {
-		process.env.POSTGRES_INSTANCE_ID = 'env-i';
+		process.env.POSTGRES_INSTANCE_ID = '2002';
 		queueToken();
-		await admin({ instanceId: 'opt-i' }).from('t').select();
-		expect(sendMock.mock.calls[0][0].path).toBe('/postgres/c1/instance/opt-i/token');
+		await admin({ instanceId: '3003' }).from('t').select();
+		expect(sendMock.mock.calls[0][0].path).toBe('/postgres/c1/instance/3003/token');
 	});
 
 	it('with no env domain, reads data_api_url from the instance once and caches it', async () => {
@@ -1239,19 +1239,19 @@ describe('13. Instances (backup cluster)', () => {
 			})
 			.mockResolvedValueOnce(tokenResp())
 			.mockResolvedValue(rowsResp);
-		const pg = user({ instanceId: 'i1' });
+		const pg = user({ instanceId: '1001' });
 		await pg.from('t').select();
 		await pg.from('t').select();
 
 		const calls = allReqs();
 		expect(calls[0]).toMatchObject({
 			method: 'GET',
-			path: '/postgres/c1/instance/i1',
+			path: '/postgres/c1/instance/1001',
 			user: 'user'
 		});
-		expect(calls[1].path).toBe('/postgres/c1/instance/i1/token');
+		expect(calls[1].path).toBe('/postgres/c1/instance/1001/token');
 		expect(calls[2].url).toBe('https://backup.example.com/t?select=*');
-		expect(calls.filter((c) => c.path === '/postgres/c1/instance/i1')).toHaveLength(1);
+		expect(calls.filter((c) => c.path === '/postgres/c1/instance/1001')).toHaveLength(1);
 	});
 
 	it('retries the instance lookup after a failure instead of caching the error', async () => {
@@ -1261,7 +1261,7 @@ describe('13. Instances (backup cluster)', () => {
 			.mockResolvedValueOnce({ data: { data: { data_api_url: 'https://b.example.com' } } })
 			.mockResolvedValueOnce(tokenResp())
 			.mockResolvedValue(rowsResp);
-		const pg = admin({ instanceId: 'i1' });
+		const pg = admin({ instanceId: '1001' });
 		await expect(pg.from('t').select()).rejects.toThrow('boom');
 		await pg.from('t').select();
 		expect(lastReq().url).toBe('https://b.example.com/t?select=*');
@@ -1270,8 +1270,8 @@ describe('13. Instances (backup cluster)', () => {
 	it('with a domain in env, does not look up the instance', async () => {
 		adminUser = false;
 		queueToken();
-		await user({ instanceId: 'i1' }).from('t').select();
-		expect(allReqs().some((c) => c.path === '/postgres/c1/instance/i1')).toBe(false);
+		await user({ instanceId: '1001' }).from('t').select();
+		expect(allReqs().some((c) => c.path === '/postgres/c1/instance/1001')).toBe(false);
 	});
 
 	it('accepts an unwrapped instance response body', async () => {
@@ -1280,7 +1280,7 @@ describe('13. Instances (backup cluster)', () => {
 			.mockResolvedValueOnce({ data: { id: 'i1', data_api_url: 'https://b.example.com' } })
 			.mockResolvedValueOnce(tokenResp())
 			.mockResolvedValue(rowsResp);
-		await admin({ instanceId: 'i1' }).from('t').select();
+		await admin({ instanceId: '1001' }).from('t').select();
 		expect(lastReq().url).toBe('https://b.example.com/t?select=*');
 	});
 });
@@ -1612,6 +1612,14 @@ describe('18. Empty values and special characters', () => {
 			.from('t')
 			.insert([{ 'a b': 1 }, { 'd"e': 2 }]);
 		expect(queryOf(lastReq()).get('columns')).toBe('"a b","d\\"e"');
+	});
+
+	it('rejects a column name that starts with punctuation', async () => {
+		for (const bad of ['[]', '[a]', '(a)', ',a', '.a', '-a']) {
+			expect(() => admin().from('t').select().lt(bad, 100)).toThrow(
+				'not a valid column name'
+			);
+		}
 	});
 
 	it('a column name cannot inject another parameter', async () => {
