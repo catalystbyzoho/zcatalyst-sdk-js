@@ -218,7 +218,7 @@ Initialize the Catalyst SDK with your project credentials. This is required befo
     - `environment` (string, optional): `'Development'` or `'Production'`
     - `credential` (object): `{ access_token }`, `{ ticket }` or `{ refresh_token, client_id, client_secret }`
 - `config` (object, optional): Additional configuration
-  - `type` (string): `'advancedio'`, `'basicio'` or `'custom'`. Auto-detected from `options` when omitted.
+  - `type` (string): `'auto'` (default), `'advancedio'`, `'basicio'` or `'custom'`. `'auto'` detects the type from `options`.
   - `appName` (string): Your application name
   - `scope` (string): `'user'` or `'admin'` (default: `'admin'`). Not applicable to `custom` apps.
 

@@ -191,8 +191,11 @@ export interface ICatalystCredentials {
 	ticket?: string;
 }
 
-/** Initialization type understood by the Node auth implementation. */
-export type CatalystInitType = 'advancedio' | 'basicio' | 'custom';
+/**
+ * Initialization type understood by the Node auth implementation.
+ * `auto` (the default) detects the type from the shape of the options.
+ */
+export type CatalystInitType = 'auto' | 'advancedio' | 'basicio' | 'custom';
 
 /** Options for a `custom` app: project details plus a nested `credential` object. */
 export interface ICatalystCustomInitOptions extends ICatalystAppConfig {

@@ -34,7 +34,7 @@ export class Authentication {
 	 *   - `{ catalystHeaders }` (basicio): the headers received by a Basic I/O function.
 	 *   - `{ projectId, projectKey, credential }` (custom): project details with a nested credential.
 	 * @param config - Optional initialization settings.
-	 *   - `type`: `'advancedio'`, `'basicio'` or `'custom'`. Auto-detected from `options` when omitted.
+	 *   - `type`: `'auto'` (default), `'advancedio'`, `'basicio'` or `'custom'`. `'auto'` detects the type from `options`.
 	 *   - `appName`: Name to register for the initialized app.
 	 *   - `scope`: Whether the app should use user or admin credentials (not applicable to `custom`).
 	 * @returns A promise that resolves to the initialized `CatalystApp`.

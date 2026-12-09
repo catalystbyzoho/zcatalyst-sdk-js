@@ -362,7 +362,7 @@ const checkState = () => {
 ### Supported Platforms
 
 ```js
-import { MOBILE_PLATFORM } from '@zcatalyst/push-notification/mobile-notification';
+import { MOBILE_PLATFORM } from '@zcatalyst/push-notification';
 
 // Available platforms
 console.log(MOBILE_PLATFORM.IOS);      // 'ios'
