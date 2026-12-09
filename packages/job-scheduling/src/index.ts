@@ -115,6 +115,7 @@ export class JobScheduling implements Component {
 }
 
 export type { default as Cron } from './cron.js';
+export type { default as Job } from './job.js';
 export {
 	CAPACITY_ATTRIBUTE_TYPE,
 	CRON_EXECUTION_TYPE,
