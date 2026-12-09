@@ -889,7 +889,23 @@ export class Authentication implements Component {
 
 export { UserManagement } from './user-management.js';
 export * from './utils/constants.js';
+export { Auth_Protocol } from './utils/enums.js';
 export { isIframeContext } from './utils/iframe-context.js';
+export type {
+	ICatalystAuthResponse,
+	ICatalystCustomTokenDetails,
+	ICatalystCustomTokenResponse,
+	ICatalystPopupSignInConfig,
+	ICatalystPopupSignInResult,
+	ICatalystSignInConfig,
+	ICatalystSignUpConfig,
+	ICatalystSignupConfig,
+	ICatalystSignupUserConfig,
+	ICatalystSignupValidationReq,
+	ICatalystUser,
+	TokenResponse,
+	UserDetails
+} from './utils/interface.js';
 
 export const zcAuth = new Authentication();
 

@@ -74,3 +74,5 @@ export class Connection implements Component {
 }
 
 export { Connector };
+
+export type { ICatalystCacheRes } from './connection.js';

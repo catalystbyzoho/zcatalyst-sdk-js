@@ -392,3 +392,6 @@ export class PushNotification implements Component {
 		}
 	}
 }
+
+export { NotificationState };
+export type { MessageCallback };

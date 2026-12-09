@@ -17,7 +17,7 @@ import crypto from 'crypto';
 import { Connection } from './index.js';
 import { CatalystConnectorError } from './utils/error.js';
 
-type ICatalystCacheRes = ICatalystCache &
+export type ICatalystCacheRes = ICatalystCache &
 	Omit<ICatalystGResponse, 'created_time' | 'created_by' | 'modified_time' | 'modified_by'>;
 
 const {

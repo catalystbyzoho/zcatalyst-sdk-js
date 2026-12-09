@@ -168,3 +168,36 @@ export {
 	NoSQLUnMarshall,
 	NoSQLUpdateOperationType
 };
+
+export {
+	AttribType,
+	DataType,
+	NoSQLConditionGroupOperator,
+	NoSQLCrudOperation,
+	NoSQLOperator
+} from './utils/enum.js';
+export type { MarshallOptions } from './utils/marshall.js';
+export type { NoSQLData, default as NoSQLResponse } from './utils/response.js';
+export type {
+	INoSQLBase,
+	INoSQLCondition,
+	INoSQLConditionFunction,
+	INoSQLData,
+	INoSQLDeleteItem,
+	INoSQLFetchItem,
+	INoSQLIndex,
+	INoSQLInsertItem,
+	INoSQLKeyColumn,
+	INoSQLQuery,
+	INoSQLResponse,
+	INoSQLTable,
+	INoSQLUpdateAttributeFunction,
+	INoSQLUpdateItem,
+	IProjectedAttributes,
+	NoSQLUpdateAttributeOperation,
+	TNoSQLAttribute,
+	TNoSQLAttributeResponse,
+	TNoSQLByte,
+	TNoSQLItem,
+	TNoSQLValues
+} from './utils/types.js';

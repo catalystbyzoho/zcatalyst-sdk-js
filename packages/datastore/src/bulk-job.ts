@@ -22,7 +22,7 @@ import {
 
 const { REQ_METHOD, COMPONENT, CREDENTIAL_USER } = CONSTANTS;
 
-abstract class BulkJob implements Component {
+export abstract class BulkJob implements Component {
 	protected requester: Handler;
 	protected identifier: string;
 	protected operation: string;

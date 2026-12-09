@@ -434,3 +434,21 @@ export class Zia implements Component {
 		return _getTextAnalytics(this.requester, listOfDocuments, keywords);
 	}
 }
+
+export type {
+	ICatalsytZiaKeywordExtraction,
+	ICatalsytZiaKeywordExtractionResponse,
+	ICatalystZiaAutoML,
+	ICatalystZiaBarcode,
+	ICatalystZiaCom,
+	ICatalystZiaFace,
+	ICatalystZiaFaceComparison,
+	ICatalystZiaModeration,
+	ICatalystZiaNERPrediction,
+	ICatalystZiaNERPredictonResponse,
+	ICatalystZiaObject,
+	ICatalystZiaOCR,
+	ICatalystZiaSentimentAnalysis,
+	ICatalystZiaSentimentAnalysisResponse,
+	ICatalystZiaTextAnalytics
+} from './utils/interfaces.js';

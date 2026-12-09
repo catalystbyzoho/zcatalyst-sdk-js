@@ -209,14 +209,18 @@ These methods are available when running in a Node.js environment (server-side f
 Initialize the Catalyst SDK with your project credentials. This is required before accessing any Catalyst components.
 
 **Parameters:**
-- `options` (object): Project configuration
-  - `projectId` (string): Your [Catalyst Project ID](https://docs.catalyst.zoho.com/en/getting-started/set-up-a-catalyst-project/general-settings)
-  - `projectKey` (string): Your Project Secret Key
-  - `environment` (string, optional): `'development'` or `'production'`
+- `options` (object): One of
+  - `{ headers }` — the request received by an Advanced I/O function (`advancedio`)
+  - `{ catalystHeaders }` — the headers received by a Basic I/O function (`basicio`)
+  - `{ projectId, projectKey, credential }` — custom credentials (`custom`)
+    - `projectId` (string | number): Your [Catalyst Project ID](https://docs.catalyst.zoho.com/en/getting-started/set-up-a-catalyst-project/general-settings)
+    - `projectKey` (string): Your Project Key
+    - `environment` (string, optional): `'Development'` or `'Production'`
+    - `credential` (object): `{ access_token }`, `{ ticket }` or `{ refresh_token, client_id, client_secret }`
 - `config` (object, optional): Additional configuration
-  - `type` (string): Authentication type (`'auto'`, etc.)
+  - `type` (string): `'advancedio'`, `'basicio'` or `'custom'`. Auto-detected from `options` when omitted.
   - `appName` (string): Your application name
-  - `scope` (string): `'user'` or `'admin'` (default: `'admin'`)
+  - `scope` (string): `'user'` or `'admin'` (default: `'admin'`). Not applicable to `custom` apps.
 
 **Returns:** Promise<unknown>
 
@@ -231,6 +235,13 @@ await zcAuth.init({
   appName: 'my-app',
   scope: 'admin'
 });
+
+// custom credentials
+await zcAuth.init({
+  projectId: '123456789',
+  projectKey: 'project-key',
+  credential: { refresh_token: '...', client_id: '...', client_secret: '...' }
+}, { type: 'custom', appName: 'crm-service' });
 ```
 
 </details>

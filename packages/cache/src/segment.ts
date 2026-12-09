@@ -12,7 +12,7 @@ import { Cache } from './index.js';
 import { CatalystCacheError } from './utils/error.js';
 import { ICatalystCache, ICatalystSegment } from './utils/interface.js';
 
-type ICatalystCacheRes = ICatalystCache &
+export type ICatalystCacheRes = ICatalystCache &
 	Omit<ICatalystGResponse, 'created_time' | 'created_by' | 'modified_time' | 'modified_by'>;
 
 const { REQ_METHOD, COMPONENT, CREDENTIAL_USER } = CONSTANTS;

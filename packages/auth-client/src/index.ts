@@ -274,6 +274,8 @@ export {
 	getOAuthTokenFromIDB,
 	setOAuthTokenInIDB
 } from './utils/idb-token.js';
+export type { CatalystConfig } from './utils/interfaces.js';
+export { AuthProtocol } from './utils/interfaces.js';
 export {
 	clearStratusJwt,
 	getStratusJwtExpiry,

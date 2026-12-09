@@ -68,3 +68,7 @@ export class PushNotification implements Component {
 		return new WebNotification(this);
 	}
 }
+
+export type { MobileNotification } from './mobile-notification.js';
+export type { ICatalystMobileNotification, ICatalystPushDetails } from './utils/interface.js';
+export type { WebNotification } from './web-notification.js';

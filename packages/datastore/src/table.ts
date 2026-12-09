@@ -15,16 +15,16 @@ import { CatalystDataStoreError } from './utils/error.js';
 import { ICatalystColumn, ICatalystRow, ICatalystTable } from './utils/interface.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ICatalystRowInput = { [column_name: string]: any; ROWID?: string | number };
-type ICatalystRowsResponse = {
+export type ICatalystRowInput = { [column_name: string]: any; ROWID?: string | number };
+export type ICatalystRowsResponse = {
 	status: string;
 	data: Array<ICatalystRow>;
 	more_records?: boolean;
 	next_token?: string;
 };
 
-type BulkType = 'read' | 'write';
-type ObjectType<T> = T extends 'read' ? BulkRead : T extends 'write' ? BulkWrite : never;
+export type BulkType = 'read' | 'write';
+export type ObjectType<T> = T extends 'read' ? BulkRead : T extends 'write' ? BulkWrite : never;
 
 const { CREDENTIAL_USER, REQ_METHOD, COMPONENT } = CONSTANTS;
 

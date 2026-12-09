@@ -1,4 +1,4 @@
-interface ICatalystSmartbrowzOptions extends Record<string, unknown> {
+export interface ICatalystSmartbrowzOptions extends Record<string, unknown> {
 	page_options?: {
 		css?: { url: string } | { content: string };
 		script?: { url: string } | { content: string };
