@@ -88,3 +88,7 @@ export class Mail implements Component {
 		return response as ICatalystMailRes;
 	}
 }
+
+export type { ICatalystMail } from './utils/interface.js';
+
+export type { ICatalystMailRes };

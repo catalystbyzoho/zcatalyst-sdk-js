@@ -172,19 +172,55 @@ export interface BodyData {
 }
 
 export interface ICatalystAppConfig {
-	projectId: string;
+	projectId: string | number;
 	projectKey?: string;
 	projectDomain?: string;
-	environment: string;
+	environment?: string;
 	projectSecretKey?: string;
 }
 
+/**
+ * Credential object accepted by a `custom` app. Provide exactly one of:
+ * `access_token`, `ticket`, or `refresh_token` with `client_id` and `client_secret`.
+ */
 export interface ICatalystCredentials {
 	refresh_token?: string;
 	client_id?: string;
 	client_secret?: string;
 	access_token?: string;
 	ticket?: string;
+}
+
+/**
+ * Initialization type understood by the Node auth implementation.
+ * `auto` (the default) detects the type from the shape of the options.
+ */
+export type CatalystInitType = 'auto' | 'advancedio' | 'basicio' | 'custom';
+
+/** Options for a `custom` app: project details plus a nested `credential` object. */
+export interface ICatalystCustomInitOptions extends ICatalystAppConfig {
+	projectKey: string;
+	credential: ICatalystCredentials;
+}
+
+/** Options for an `advancedio` app: the request (or its headers) received by an Advanced I/O function. */
+export interface ICatalystAdvancedIOInitOptions {
+	headers: Record<string, string | Array<string> | undefined>;
+}
+
+/** Options for a `basicio` app: the `catalystHeaders` received by a Basic I/O function. */
+export interface ICatalystBasicIOInitOptions {
+	catalystHeaders: Record<string, string>;
+}
+
+export type CatalystInitOptions =
+	ICatalystCustomInitOptions | ICatalystAdvancedIOInitOptions | ICatalystBasicIOInitOptions;
+
+/** Settings for `zcAuth.init`. `scope` applies to `advancedio` and `basicio` apps only. */
+export interface ICatalystInitConfig {
+	type?: CatalystInitType;
+	appName?: string;
+	scope?: 'user' | 'admin';
 }
 
 export interface ICatalystSignUpConfig {

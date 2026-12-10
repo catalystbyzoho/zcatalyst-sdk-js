@@ -254,3 +254,18 @@ export class Smartbrowz implements Component {
 		return this.#browserGrid;
 	}
 }
+
+export type { BrowserGrid } from './browser-grid.js';
+export type { Dataverse } from './dataverse.js';
+export type {
+	IBrowserGridDetails,
+	IBrowserGridNode,
+	ICatalystSmartbrowzOptions,
+	ICatalystSmartbrowzPdf,
+	ICatalystSmartbrowzScrShot,
+	ICatalystSmartbrowzTemplate,
+	IDataverseLead,
+	IDataverseTechStack
+} from './utils/interfaces.js';
+
+export type { ICatalystSmartbrowzTemplateOptions };

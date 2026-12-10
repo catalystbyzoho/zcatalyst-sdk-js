@@ -23,7 +23,7 @@ import {
 	ICatalystUser
 } from './utils/interface.js';
 
-type ICatalystNewUser = ICatalystSignupConfig & { user_details: ICatalystUser };
+export type ICatalystNewUser = ICatalystSignupConfig & { user_details: ICatalystUser };
 
 const { CREDENTIAL_USER, REQ_METHOD, COMPONENT, REQUEST_TYPE, ADD_USER, REQUEST_DETAILS } =
 	CONSTANTS;

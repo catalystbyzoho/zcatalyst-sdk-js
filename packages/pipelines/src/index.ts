@@ -117,3 +117,5 @@ export class Pipelines implements Component {
 		return resp.data.data as IPipelineRunResponse;
 	}
 }
+
+export type { IPipelineDetails, IPipelineRunResponse } from './utils/interface.js';

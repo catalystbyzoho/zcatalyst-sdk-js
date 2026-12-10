@@ -11,7 +11,12 @@ import {
 import LOCAL_CONSTANTS from './utils/constants.js';
 import { CRON_EXECUTION_TYPE, JOB_SOURCE_TYPE } from './utils/enum.js';
 import { CatalystJobSchedulingError } from './utils/error.js';
-import { ICatalystCronDetails, ICatalystJobDetails, TCatalystJobs } from './utils/types.js';
+import {
+	ICatalystCronDetails,
+	ICatalystJobDetails,
+	TCatalystCron,
+	TCatalystJobs
+} from './utils/types.js';
 
 const { REQ_METHOD, CREDENTIAL_USER } = CONSTANTS;
 
@@ -101,7 +106,7 @@ export default class Cron {
 	 * });
 	 * ```
 	 */
-	public async createCron(cronDetails: ICatalystCronDetails): Promise<ICatalystCronDetails> {
+	public async createCron(cronDetails: TCatalystCron): Promise<ICatalystCronDetails> {
 		await wrapValidatorsWithPromise(() => {
 			isNonNullObject(cronDetails, 'cron_details', true);
 		}, CatalystJobSchedulingError);

@@ -117,4 +117,5 @@ export class Cache implements Component {
 	}
 }
 
+export type { ICatalystCacheRes, Segment } from './segment.js';
 export * from './utils/interface.js';
