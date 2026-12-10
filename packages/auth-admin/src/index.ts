@@ -83,6 +83,7 @@ export class ZCAuth {
 			type: 'auto'
 		}
 	): CatalystApp {
+		let appConfig: Record<string, string | number | Credential | Object>;
 		switch (type) {
 			case INIT_TYPE.advancedio:
 				if (!options || typeof options.headers !== 'object') {
@@ -92,10 +93,10 @@ export class ZCAuth {
 						options
 					);
 				}
-				appOptions = this.#loadOptionsFromObj(
+				appConfig = this.#loadOptionsFromObj(
 					options['headers'] as unknown as Record<string, string>
 				);
-				appOptions.credential = new CatalystCredential(
+				appConfig.credential = new CatalystCredential(
 					options['headers'] as unknown as Record<string, string | undefined>,
 					scope
 				);
@@ -108,10 +109,10 @@ export class ZCAuth {
 						options
 					);
 				}
-				appOptions = this.#loadOptionsFromObj(
+				appConfig = this.#loadOptionsFromObj(
 					options['catalystHeaders'] as unknown as Record<string, string>
 				);
-				appOptions.credential = new CatalystCredential(
+				appConfig.credential = new CatalystCredential(
 					options['catalystHeaders'] as unknown as Record<string, string>,
 					scope
 				);
@@ -124,15 +125,20 @@ export class ZCAuth {
 						options
 					);
 				}
-				if (appName && isNonEmptyString(appName) && appName in this.#appCollection) {
+				if (
+					appName &&
+					isNonEmptyString(appName) &&
+					appName !== DEFAULT_APP_NAME &&
+					appName in this.#appCollection
+				) {
 					throw new CatalystAppError(
 						'APP_ALREADY_EXISTS',
 						`The app with name ${appName} already exists. Please use a different name.`,
 						appName
 					);
 				}
-				appOptions = options;
-				appOptions.credential = new ApplicationCustomCredential(
+				appConfig = options;
+				appConfig.credential = new ApplicationCustomCredential(
 					options['credential'] as unknown as Record<string, string>
 				);
 				break;
@@ -152,10 +158,12 @@ export class ZCAuth {
 					options
 				);
 		}
-		const catalystApp = new CatalystApp(appOptions);
-		if (appName !== undefined && isNonEmptyString(appName)) {
+		const catalystApp = new CatalystApp(appConfig);
+		if (appName !== undefined && isNonEmptyString(appName) && appName !== DEFAULT_APP_NAME) {
+			// named apps must not replace the default credentials used by components created without an app
 			this.#appCollection[appName] = catalystApp;
 		} else {
+			appOptions = appConfig;
 			this.#appCollection[DEFAULT_APP_NAME] = catalystApp;
 		}
 		return catalystApp;
@@ -180,24 +188,35 @@ export class ZCAuth {
 			appName = DEFAULT_APP_NAME;
 		}
 
-		if (!isNonEmptyObject(appOptions)) {
-			appOptions = this.#loadOptionsFromEnvVar();
-			if (!isNonEmptyObject(appOptions)) {
+		// work on a local copy so this component never mutates shared module state
+		let options = { ...appOptions };
+		if (!isNonEmptyObject(options)) {
+			options = this.#loadOptionsFromEnvVar();
+			if (!isNonEmptyObject(options)) {
 				throw new CatalystAppError(
 					'AUTH_ERROR',
 					'Unable to get the app credentials, please initialize the app before perform operations.',
-					appOptions
+					options
 				);
 			}
 		}
 
 		// credential alone can be not given
-		if (typeof appOptions.credential === 'undefined') {
-			appOptions.credential = new ApplicationDefaultCredential();
+		if (typeof options.credential === 'undefined') {
+			options.credential = new ApplicationDefaultCredential();
 		}
-		const app = new CatalystApp(appOptions);
+		// switch a copy so the credential held by an already-initialised app keeps its scope
+		const credential = options.credential as Credential;
+		const adminCredential = Object.assign(
+			Object.create(Object.getPrototypeOf(credential)),
+			credential
+		) as Credential;
+		const app = new CatalystApp({ ...options, credential: adminCredential });
 		app.credential.switchUser(CREDENTIAL_USER.admin);
-		this.#appCollection[appName] = app;
+		// never replace an explicitly initialised app; the admin copy is only a fallback
+		if (!(appName in this.#appCollection)) {
+			this.#appCollection[appName] = app;
+		}
 		return app;
 	}
 
@@ -402,6 +421,16 @@ export class CatalystApp {
 		if (this.credential instanceof TicketCredential) {
 			const token = await this.credential.getToken();
 			this.setTicketHeader(headers, token.ticket);
+			req.headers = headers;
+			return;
+		}
+		if (this.credential instanceof ApplicationCustomCredential) {
+			const token = await this.credential.getToken();
+			if (typeof token.access_token === 'string' && token.access_token.length > 0) {
+				this.setOauthHeader(headers, token.access_token);
+			} else if (typeof token.ticket === 'string' && token.ticket.length > 0) {
+				this.setTicketHeader(headers, token.ticket);
+			}
 			req.headers = headers;
 			return;
 		}

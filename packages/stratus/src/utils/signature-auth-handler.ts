@@ -14,40 +14,14 @@ interface IStratusBucketSignature {
 /**
  * Manages Stratus bucket signatures for authenticated requests.
  */
-export class Util {
+export class SignatureAuthHandler {
 	bucket: Bucket;
 	_requester: Handler;
-	static bucketSignatures: Record<string, IStratusBucketSignature> = {};
+	// Per-bucket-instance cache: never shared across buckets, apps or credentials.
+	private signature: IStratusBucketSignature = {};
 	constructor(bucket: Bucket) {
 		this.bucket = bucket;
 		this._requester = bucket.getAuthorizationClient();
-	}
-
-	/**
-	 * Returns the cached signature for a bucket.
-	 * @param bucketName - The Stratus bucket name.
-	 * @returns IStratusBucketSignature.
-	 * @example
-	 * ```ts
-	 * const signature = Util.getSignature('bucket-name');
-	 * ```
-	 */
-	static getSignature(bucketName: string): IStratusBucketSignature {
-		return Util.bucketSignatures[bucketName];
-	}
-
-	/**
-	 * Stores a bucket signature in the in-memory signature cache.
-	 * @param bucketName - The Stratus bucket name.
-	 * @param signature - The signature details to cache.
-	 * @returns void.
-	 * @example
-	 * ```ts
-	 * Util.setSignature('bucket-name', signature);
-	 * ```
-	 */
-	static setSignature(bucketName: string, signature: IStratusBucketSignature): void {
-		Util.bucketSignatures[bucketName] = signature;
 	}
 
 	/**
@@ -71,7 +45,7 @@ export class Util {
 	 * ```
 	 */
 	async getBucketSignature(): Promise<unknown> {
-		const signJson: IStratusBucketSignature = Util.getSignature(this.bucket.getName()) || {};
+		const signJson = this.signature;
 		if (signJson && Number(signJson?.expiry_time) > Date.now()) {
 			return signJson?.signature;
 		}
@@ -88,7 +62,6 @@ export class Util {
 		const resp = (await this._requester.send(request)).data.data;
 		signJson['expiry_time'] = resp.expiry_time - 300000;
 		signJson['signature'] = queryStringToObject(resp?.signature as string);
-		Util.setSignature(this.bucket.getName(), signJson);
 		return signJson?.signature;
 	}
 }
