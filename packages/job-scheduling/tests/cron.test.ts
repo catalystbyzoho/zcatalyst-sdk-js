@@ -1,7 +1,8 @@
 import { JobScheduling } from '../src';
+import { TARGET_TYPE } from '../src/utils/enum';
 import { CatalystJobSchedulingError } from '../src/utils/error';
-import { ICatalystCronDetails } from '../src/utils/types';
-import { cronId, cronName } from './types/constants';
+import { ICatalystCronDetails, TCatalystCron } from '../src/utils/types';
+import { cronId, cronName, targetId } from './types/constants';
 
 const { responses } = require('../../../tests/api-responses.js');
 
@@ -36,8 +37,27 @@ describe('cron', () => {
 
 	it('should create a new cron', async () => {
 		await expect(
-			jobScheduling.CRON.createCron(null as unknown as ICatalystCronDetails)
+			jobScheduling.CRON.createCron(null as unknown as TCatalystCron)
 		).rejects.toBeInstanceOf(CatalystJobSchedulingError);
+	});
+
+	it('should accept a request payload without response-only fields', async () => {
+		// intentionally uncast: this fails to compile if createCron goes back to the response type
+		const payload: TCatalystCron = {
+			cron_name: 'created_cron',
+			cron_status: true,
+			cron_type: 'Periodic',
+			cron_detail: { hour: 1, minute: 0, second: 0, repetition_type: 'every' },
+			job_meta: {
+				job_name: 'created_job',
+				target_type: TARGET_TYPE.FUNCTION,
+				target_id: targetId
+			}
+		};
+
+		const created = await jobScheduling.CRON.createCron(payload);
+
+		expect(created).toStrictEqual(responses['/job_scheduling/cron'].POST.data.data);
 	});
 
 	it('should update a cron', async () => {
