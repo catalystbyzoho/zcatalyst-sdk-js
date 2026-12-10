@@ -1,6 +1,6 @@
 import { JobScheduling } from '../src';
 import { CatalystJobSchedulingError } from '../src/utils/error';
-import { ICatalystCronDetails } from '../src/utils/types';
+import { ICatalystCronDetails, TCatalystCron } from '../src/utils/types';
 import { cronId, cronName } from './types/constants';
 
 const { responses } = require('../../../tests/api-responses.js');
@@ -36,7 +36,7 @@ describe('cron', () => {
 
 	it('should create a new cron', async () => {
 		await expect(
-			jobScheduling.CRON.createCron(null as unknown as ICatalystCronDetails)
+			jobScheduling.CRON.createCron(null as unknown as TCatalystCron)
 		).rejects.toBeInstanceOf(CatalystJobSchedulingError);
 	});
 
