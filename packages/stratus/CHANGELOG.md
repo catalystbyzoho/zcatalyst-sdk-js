@@ -1,5 +1,10 @@
 # @zcatalyst/stratus
 
+## [1.1.1](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.2.1) - 2026-12-10
+
+### Bug Fixes
+- fixed Stratus using the wrong credentials and sharing bucket signatures across projects [`#73`](https://github.com/catalystbyzoho/zcatalyst-sdk-js/pull/73)
+
 ## [1.1.0](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.1.0) - 2026-10-23
 
 ### Features

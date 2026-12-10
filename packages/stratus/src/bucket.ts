@@ -37,7 +37,7 @@ import {
 } from './utils/interface.js';
 import { JWTAuthHandler } from './utils/jwt-auth-handler.js';
 import { getNodeApp } from './utils/node-app.js';
-import { Util } from './utils/signature-auth-handler.js';
+import { SignatureAuthHandler } from './utils/signature-auth-handler.js';
 import { StratusObjectRequest } from './utils/types.js';
 import { assertValidBucketName, assertValidBucketUrl } from './utils/validator.js';
 
@@ -49,7 +49,7 @@ const { REQ_METHOD, CREDENTIAL_USER } = CONSTANTS;
 export class Bucket {
 	_requester: Handler;
 	_bucketDetails: IStratusBucket;
-	#util: Util;
+	#signatureAuthHandler: SignatureAuthHandler;
 	#jwtAuth: JWTAuthHandler;
 	constructor(requester: Handler, bucket: IStratusBucket | string) {
 		this._requester = requester;
@@ -79,7 +79,7 @@ export class Bucket {
 		} else {
 			this._bucketDetails = bucket;
 		}
-		this.#util = new Util(this);
+		this.#signatureAuthHandler = new SignatureAuthHandler(this);
 	}
 
 	/**
@@ -491,10 +491,13 @@ export class Bucket {
 			return { params, headers, url };
 		}
 		let auth = true;
-		if (this.#util.isAdmin()) {
+		if (this.#signatureAuthHandler.isAdmin()) {
 			params = {
 				...params,
-				...((await this.#util.getBucketSignature()) as Record<string, string>)
+				...((await this.#signatureAuthHandler.getBucketSignature()) as Record<
+					string,
+					string
+				>)
 			};
 			return { headers, params, url: `${url}/_signed`, auth: false };
 		} else if (
@@ -538,12 +541,12 @@ export class Bucket {
  */
 export class BucketAdmin extends Bucket {
 	_requester: Handler;
-	#util: Util;
+	#signatureAuthHandler: SignatureAuthHandler;
 	#cors: Cors;
 	constructor(requester: Handler, bucket: IStratusBucket | string) {
 		super(requester, bucket);
 		this._requester = requester;
-		this.#util = new Util(this);
+		this.#signatureAuthHandler = new SignatureAuthHandler(this);
 		this.#cors = new Cors(this);
 	}
 
@@ -922,7 +925,7 @@ export class BucketAdmin extends Bucket {
 		await wrapValidatorsWithPromise(() => {
 			isNonEmptyString(key, 'key', true);
 		}, CatalystStratusError);
-		if (!this.#util.isAdmin()) {
+		if (!this.#signatureAuthHandler.isAdmin()) {
 			return super.deleteObject(key, { versionId, ttl });
 		}
 		const objects = [
@@ -1135,7 +1138,7 @@ export class BucketAdmin extends Bucket {
 			isNonEmptyString(key, 'key', true);
 		}, CatalystStratusError);
 		try {
-			if (!this.#util.isAdmin()) {
+			if (!this.#signatureAuthHandler.isAdmin()) {
 				return super.headObject(key, { versionId });
 			}
 			const params: Record<string, string> = {
