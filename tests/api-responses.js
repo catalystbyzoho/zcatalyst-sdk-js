@@ -1808,6 +1808,27 @@ exports.responses = {
 					}
 				]
 			}
+		},
+		POST: {
+			statusCode: 200,
+			data: {
+				status: 'success',
+				data: {
+					cron_name: 'created_cron',
+					cron_type: 'Periodic',
+					cron_execution_type: 'dynamic',
+					cron_status: true,
+					cron_detail: { hour: 1, minute: 0, second: 0, repetition_type: 'every' },
+					job_meta: {
+						id: 'job_meta_id',
+						job_name: 'created_job',
+						target_type: 'Function',
+						source_type: 'Cron'
+					},
+					end_time: -1,
+					id: 'created_cron_id'
+				}
+			}
 		}
 	},
 	'/job_scheduling/cron/test_cron': {
