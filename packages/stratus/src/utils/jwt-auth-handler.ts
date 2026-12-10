@@ -181,7 +181,7 @@ export class JWTAuthHandler {
 			path: `/clientoauth/v2/${this.zaid}/remote/auth`,
 			service: CatalystService.EXTERNAL
 		};
-		const res = (await new Handler().send(option)).data;
+		const res = (await new Handler(getNodeApp(this.requester)).send(option)).data;
 		return res;
 	}
 }
