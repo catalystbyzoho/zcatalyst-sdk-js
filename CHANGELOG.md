@@ -6,6 +6,10 @@
 - **Bug Fixes**
   - fixed user-scoped app switching to admin credentials after default credentials were used [`#73`](https://github.com/catalystbyzoho/zcatalyst-sdk-js/pull/73)
 
+#### `@zcatalyst/job-scheduling@v1.0.1`
+- **Bug Fixes**
+  - fixed the createCron input type to accept valid cron payloads
+
 #### `@zcatalyst/stratus@v1.1.1`
 - **Bug Fixes**
   - fixed Stratus using the wrong credentials and sharing bucket signatures across projects [`#73`](https://github.com/catalystbyzoho/zcatalyst-sdk-js/pull/73)
