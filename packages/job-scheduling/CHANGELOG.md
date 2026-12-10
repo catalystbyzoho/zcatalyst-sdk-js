@@ -1,5 +1,10 @@
 # @zcatalyst/job-scheduling
 
+## [1.0.1](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.2.1) - 2026-12-10
+
+### Bug Fixes
+- fixed the createCron input type to accept valid cron payloads
+
 ## [1.0.0](https://github.com/catalystbyzoho/zcatalyst-sdk-js/releases/tag/v1.0.0) - 2026-09-21
 
 - First stable release.
