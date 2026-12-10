@@ -14,7 +14,7 @@ interface IStratusBucketSignature {
 /**
  * Manages Stratus bucket signatures for authenticated requests.
  */
-export class Util {
+export class SignatureAuthHandler {
 	bucket: Bucket;
 	_requester: Handler;
 	// Per-bucket-instance cache: never shared across buckets, apps or credentials.
