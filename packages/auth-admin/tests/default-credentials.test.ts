@@ -66,4 +66,25 @@ describe('default credentials', () => {
 		await customApp.authenticateRequest(request);
 		expect(request.headers.Authorization).toBe('Zoho-oauthtoken custom-token');
 	});
+
+	it('keeps the explicit default app and fully replaces it on re-init', async () => {
+		const auth = new ZCAuth();
+		const first = auth.init(
+			{ headers: catalystHeaders() },
+			{ type: 'advancedio', scope: 'user' }
+		);
+
+		auth.getDefaultCredentials();
+		expect(auth.app()).toBe(first);
+		expect(await tokenOf(first)).toBe('user-token');
+
+		const headers = { ...catalystHeaders(), 'x-zc-projectid': '99999' };
+		const second = auth.init(
+			{ headers },
+			{ type: 'advancedio', appName: '[DEFAULT]', scope: 'user' }
+		);
+
+		expect(auth.app()).toBe(second);
+		expect(auth.getDefaultCredentials().config.projectId).toBe('99999');
+	});
 });

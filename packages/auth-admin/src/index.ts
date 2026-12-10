@@ -125,7 +125,12 @@ export class ZCAuth {
 						options
 					);
 				}
-				if (appName && isNonEmptyString(appName) && appName in this.#appCollection) {
+				if (
+					appName &&
+					isNonEmptyString(appName) &&
+					appName !== DEFAULT_APP_NAME &&
+					appName in this.#appCollection
+				) {
 					throw new CatalystAppError(
 						'APP_ALREADY_EXISTS',
 						`The app with name ${appName} already exists. Please use a different name.`,
@@ -154,7 +159,7 @@ export class ZCAuth {
 				);
 		}
 		const catalystApp = new CatalystApp(appConfig);
-		if (appName !== undefined && isNonEmptyString(appName)) {
+		if (appName !== undefined && isNonEmptyString(appName) && appName !== DEFAULT_APP_NAME) {
 			// named apps must not replace the default credentials used by components created without an app
 			this.#appCollection[appName] = catalystApp;
 		} else {
@@ -208,7 +213,10 @@ export class ZCAuth {
 		) as Credential;
 		const app = new CatalystApp({ ...options, credential: adminCredential });
 		app.credential.switchUser(CREDENTIAL_USER.admin);
-		this.#appCollection[appName] = app;
+		// never replace an explicitly initialised app; the admin copy is only a fallback
+		if (!(appName in this.#appCollection)) {
+			this.#appCollection[appName] = app;
+		}
 		return app;
 	}
 
